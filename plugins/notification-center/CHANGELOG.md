@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.30.20
+
+- Removed `imageFull` (0.30.18, 0.30.19): the picture stayed black on the TV it was tried on.
+- Removed the unreleased try at a button on the `panel` look: a `panel` request with an `action` is the full-screen card again.
+
+## 0.30.19
+
+- `imageFull`: the picture is drawn as the screen background; as an element it stayed black on a TV.
+
+## 0.30.18
+
+- New field `imageFull`: the picture fills the full-screen card, not darkened, with the text in a small strip at the bottom.
+
+## 0.30.17
+
+- A notification older than one hour is deleted from the sent list (**Recently sent**, `GET recent`, `GET notify-status`) and from the TV's storage.
+
+## 0.30.16
+
+- Panel: the pairing chip left the top bar; pairing is still listed in **System**.
+
+## 0.30.15
+
+- Panel: the choice for sending from another device is labelled **OTHER**.
+
+## 0.30.14
+
+- Panel: **Send from another device** is now one more choice in the selector of **Request for other apps and Shards**, with the same Copy button.
+- Panel: the read-only list of senders left **System**; they are switched in **Settings**.
+
+## 0.30.13
+
+- Panel: the **Companion app** note left **System**.
+
+## 0.30.12
+
+- Panel: **Repeats, unknown senders and webhooks** moved to **System**.
+
+## 0.30.11
+
+- Panel: the **Senders** tab joined **Settings**: senders above the quiet hours, repeats and webhooks folded below them.
+
+## 0.30.10
+
+- Panel: **Recently sent** is back in **System**, and the tab left behind is now **Senders**.
+- Panel: the API reference and **Try the API** gave way to links to the guide and API.md on GitHub. **Send from another device** and **Request for other apps and Shards** stay.
+
+## 0.30.9
+
+- Panel: the **Try it** tab joined **Send**: examples, ways to show a message, sounds and songs sit under the preview, with compact buttons that show only the name.
+
+## 0.30.8
+
+- Panel: in **Recently sent**, **Refresh** sits on the same line as the filters, aligned to the right, instead of touching them from above.
+
+## 0.30.7
+
+- The **Senders and rules** tab is now **Senders and history**: each sender is only switched on or off (what it sends is set in its own Shard), and the log moved there from System. The sender editor left the panel; `profiles` works as before, and saved defaults, keys and categories are kept. Repeats, unknown senders and webhooks are in a folded group.
+
+## 0.30.6
+
+- The Settings tab no longer has the Backup card; `GET export` and `POST import` work as before. Reset settings stays, in a card of its own.
+
 ## 0.30.5
 
 - The Send tab no longer asks how urgent a notification is; `priority` in a request and the sender rule work as before.

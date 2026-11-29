@@ -11,7 +11,7 @@ const rules = require(path.join(folder, 'rules.js'));
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function withShard(fn, options = {}) {
-    let config = {};
+    let config = options.config || {};
     const commands = [];
     const shard = create({
         id: 'notification-center', dir: fs.mkdtempSync(path.join(os.tmpdir(), 'nc-hub-')),
@@ -31,7 +31,7 @@ async function withShard(fn, options = {}) {
     });
     const send = body => call('POST', 'notify', Object.assign({message: 'hello', open: false, group: false}, body));
     const status = id => call('GET', 'notify-status?id=' + id);
-    try { await fn({call, send, status, commands}); } finally { if (shard.stop) shard.stop(); }
+    try { await fn({call, send, status, commands, stored: () => config}); } finally { if (shard.stop) shard.stop(); }
 }
 
 test('the answer says what will happen and the status can be asked later', () => withShard(async ({send, status}) => {
@@ -138,3 +138,17 @@ test('the key can come in the body and is never listed', () => withShard(async (
     assert.equal((await send({source: 'door', key: 'abcdefgh1234'})).code, 200);
     assert.ok(!JSON.stringify((await call('GET', 'recent')).json).includes('abcdefgh1234'));
 }));
+
+const old = (id, minutes) => ({id, title: id, message: id, source: 'news', category: 'civil', status: 'shown', at: Date.now() - minutes * 60000});
+
+test('what is older than an hour is deleted, at start and while running', () => withShard(async ({call, status, stored}) => {
+    assert.deepEqual(stored().recent.map(r => r.id), ['1-new']);   // already at start
+    assert.equal((await status('2-old')).code, 404);
+    const real = Date.now;
+    Date.now = () => real() + 55 * 60000;
+    try {
+        assert.deepEqual((await call('GET', 'recent')).json.recent, []);
+        assert.deepEqual(stored().recent, []);
+        assert.equal((await status('1-new')).code, 404);
+    } finally { Date.now = real; }
+}, {config: {recent: [old('1-new', 10), old('2-old', 61), old('3-old', 60 * 24 * 20), {id: '4-undated'}]}}));

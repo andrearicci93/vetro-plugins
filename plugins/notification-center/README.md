@@ -17,15 +17,15 @@ returns the same description as JSON. Apps that already publish to [ntfy](https:
 may use `ttl` and `replace`, and are told what happened (`status`, `reason`, `effective`, `GET notify-status`). What they have to follow is in
 [Rules for other Shards](API.md#rules-for-other-shards).
 
-**Senders and rules** (tab in the panel, and the routes `profiles`, `settings`, `hooks` in [API.md](API.md)): each sender can have its own defaults, on/off switch,
-rate limit and key (`X-NC-Key`); quiet hours hold back everything below a chosen level; identical repeats are counted instead of shown again; and **webhooks**
+**Senders and rules** (the routes `profiles`, `settings`, `hooks` in [API.md](API.md)): each sender can have its own defaults, on/off switch,
+rate limit and key (`X-NC-Key`), set through the API; the panel tab **Senders** switches each sender on or off and shows what was sent; quiet hours hold back everything below a chosen level; identical repeats are counted instead of shown again; and **webhooks**
 (`POST hook/<name>`) turn any JSON, such as a GitHub or Home Assistant payload, into a notification with `{{path}}` templates.
 
-**Copy the setup to another TV:** in Settings, "Show the setup" gives the settings, senders, webhooks and (if you tick it) your own sounds as one JSON text to copy; "Load a setup file" on another TV that has the Notification Center takes that text, or a file with it, and puts them there (`GET export` and `POST import` in the API). The sender keys are left out unless you tick it.
+**Copy the setup to another TV** (API only): `GET export` gives the settings, senders, webhooks and, with `sounds=1`, your own sounds as one JSON file; `POST import` on another TV that has the Notification Center puts them there. The sender keys are left out unless the request has `keys=1`.
 
 **Sounds** (optional): a request can ask for one of the TV's system sounds with `sound` (and `volume`); the default is silence. This Shard plays it with one fixed `paplay` command (see Permissions), at most one sound every 0.8 s, with a volume you set next to the selector (the system sounds are quiet, so 100 % is already boosted), and in time with the banner (the sound starts a delay after the request that you tune by ear, because the Shard cannot see when the banner appears). The **Try it** tab has one-click examples, a check that everything works, the sound tests and a goodie (10 seconds of a well-known tune played only with the notification sounds); the timing and your own sounds are in **Settings**.
 
-The panel (tabs **Send**, **Try it**, **Senders and rules**, **Settings** and **System**) is bilingual (English by default, Portuguese optional) and has a form, a request generator, an API explorer, an icon
+The panel (tabs **Send** (with the examples and tests), **Settings** (with the senders) and **System**) is bilingual (English by default, Portuguese optional) and has a form, a request generator, links to the documentation, an icon
 picker (emoji list bundled in `emoji.json`: Unicode CLDR data from [emojibase-data](https://github.com/milesj/emojibase), MIT, no network) and an
 installation status card.
 
@@ -79,7 +79,7 @@ It runs only when a request has a `sound` (or calls `POST play`), at most once e
 ## Data it keeps
 
 In `ctx.config` (on the TV, kept across restarts and updates):
-- the display language, and the list of the last 20 notifications sent (title, message, level, mode, icon, sound, picture and wallpaper URLs, time), so "Recently sent" and Resend survive a restart;
+- the display language, and the list of the last 20 notifications sent (title, message, level, mode, icon, sound, picture and wallpaper URLs, time), so "Recently sent" and Resend survive a restart (an entry is deleted once it is an hour old);
 - the **sources** (profiles): per sender its icon, level, mode, duration, sound, volume, rate limit and on/off switch, and its **key in plain text** if it has one (the API never returns a key, only `hasKey`; but it is stored as text in the Shard's settings);
 - the **settings**: quiet hours, grouping window, strict mode, sound volume and delay, one sound for everything, banners as a bar, and the bar's opacity;
 - the **webhooks** (their templates), your **wallpaper themes** (name and picture address), and the senders that have sent something, with their categories.

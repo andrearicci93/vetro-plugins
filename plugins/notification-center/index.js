@@ -33,7 +33,7 @@ var SEEN_FILE = '/tmp/notification-center-seen.json', SOUND_WAIT_MS = 10000, SOU
 var SOUND_FILES = { chime: 'normal_noti.wav', soft: 'select.wav', reward: 'vi_reward.wav', success: 'vi_success.wav', alert: 'vi_fail.wav', rotation: 'p_rotation_fail.wav', open: 'home_open.wav', poweron: 'power_on.wav' };
 // Your own sounds: WAV files uploaded through the panel or POST sound-upload, kept in CUSTOM_DIR on the TV. Only names matching CUSTOM_NAME_RE that are files in that folder can be played.
 var CUSTOM_DIR = '/home/owner/share/tmp/nc-sounds', CUSTOM_NAME_RE = /^[a-z0-9][a-z0-9-]{0,23}$/, MAX_CUSTOM = 12, MAX_WAV_BYTES = 1048576, MAX_WAV_SECONDS = 10;
-var MAX_TITLE = 40, MAX_MESSAGE = 200, MAX_QUEUE = 5, MAX_RECENT = 20, MAX_BODY = 8192, MAX_ICON = 16;
+var MAX_TITLE = 40, MAX_MESSAGE = 200, MAX_QUEUE = 5, MAX_RECENT = 20, MAX_RECENT_AGE_MS = 3600000, MAX_BODY = 8192, MAX_ICON = 16;
 var DEFAULT_SECONDS = 30, MIN_SECONDS = 5, MAX_SECONDS = 300, MIN_RELAUNCH_MS = 2000, APP_ACTIVE_MS = 3500;
 // The banner service reads the queue from this file, so it needs no network and no Vetro key (it still works with pairing on).
 var QUEUE_FILE = '/tmp/notification-center-queue.json';
@@ -70,6 +70,12 @@ module.exports = function (ctx) {
     var recent = [];     // last ones sent, for the page; kept in ctx.config so they survive a restart or an update
     try { var saved = (ctx.config.get() || {}).recent; if (Array.isArray(saved)) { recent = saved.slice(0, MAX_RECENT); } } catch (e) { recent = []; }
     function saveRecent() { try { var c = ctx.config.get() || {}; c.recent = recent; ctx.config.set(c); } catch (e) { /* storage unavailable */ } }
+    // An hour old is out of date: it leaves the list, and the stored copy with it (at start, on each new one, and before the list is read).
+    function dropOld() {
+        var limit = Date.now() - MAX_RECENT_AGE_MS, kept = recent.filter(function (r) { return r.at > limit; });
+        if (kept.length !== recent.length) { recent = kept; saveRecent(); }
+    }
+    dropOld();
     var seq = 0;
     var lastOpen = 0, appPoll = 0;
     // When the full-screen app last reached this Shard (for the status route): the script nt.js, the queue poll and a picture, and from which address.
@@ -651,7 +657,7 @@ module.exports = function (ctx) {
                 { method: 'GET', path: 'notify-status?id=<id>', summary: 'What happened to one of the last notifications: queued, shown, merged, suppressed, replaced, expired, dropped, rejected or failed.', returns: '{ok, id, status, reason, source, category}' },
                 { method: 'POST', path: 'ntfy', summary: 'ntfy-compatible publish: body = message; headers Title, Priority (5 alert, 4 warning), Tags; or JSON {message,title,priority,tags}.', returns: '{ok, id, open}' },
                 { method: 'GET', path: 'notifications', summary: 'The active queue (used by the app and its service); add ?js=1 for the script form.', returns: '{lang, notifications:[{id,title,message,level,mode,duration,icon,image,image2,wallpaper,priority:"high"|"",svc,action:{label}|null,seconds}]}; svc true = the banner service posts that banner (it reported in the last 10 minutes and did not say it failed), so the app screen must not' },
-                { method: 'GET', path: 'recent', summary: 'The last 20, newest first, also the held back and refused ones.', returns: '{recent:[{id,title,message,level,mode,duration,icon,image,image2,wallpaper,theme,priority,action,source,category,status,reason,sound,volume,at,count?,suppressed?}]}; action is the button label; a refused one has only id,title,message,level,source,category,status,reason,at' },
+                { method: 'GET', path: 'recent', summary: 'The last 20 of the past hour, newest first, also the held back and refused ones. Older ones are deleted.', returns: '{recent:[{id,title,message,level,mode,duration,icon,image,image2,wallpaper,theme,priority,action,source,category,status,reason,sound,volume,at,count?,suppressed?}]}; action is the button label; a refused one has only id,title,message,level,source,category,status,reason,at' },
                 { method: 'GET', path: 'img?id=<id>[&kind=<kind>][&info=1]', summary: 'The picture of a queued notification (image, or with kind image2 or wallpaper), fetched and served by the Shard; info=1 returns {ok,type,bytes}.', returns: 'image bytes or JSON' },
                 { method: 'GET', path: 'status', summary: 'Installation status: companion app, its service, Vetro pairing, Shard version.', returns: '{version, app, appVersion, service, handoff, pairing, sound, overlay, screen, serviceDiag:{launch,reports,file}}; handoff = the queue file the banner service reads exists' },
                 { method: 'POST', path: 'service-report', summary: 'Used by the banner service to say what happened (started, where it read the queue, whether the banner function exists, its error). The last 8 are in GET status, serviceDiag.', body: '{stage, ...}', returns: '{ok}' },
@@ -795,7 +801,7 @@ module.exports = function (ctx) {
             return;
         }
     }
-    function record(entry) { recent.unshift(entry); if (recent.length > MAX_RECENT) { recent.pop(); } saveRecent(); }
+    function record(entry) { dropOld(); recent.unshift(entry); if (recent.length > MAX_RECENT) { recent.pop(); } saveRecent(); }
     // A refused request of a known sender is logged once (a flood of them cannot push everything else out of the list).
     function refuse(res, code, text, source, b, known) {
         var last = recent[0];
@@ -1225,11 +1231,12 @@ module.exports = function (ctx) {
                 return true;
             }
             if (sub === 'notify-status' && req.method === 'GET') {
+                dropOld();
                 var want = /[?&]id=([0-9a-z-]+)/.exec(String(req.url || '')), found = want ? recent.filter(function (r) { return r.id === want[1]; })[0] : null;
                 sendJson(res, found ? 200 : 404, found ? { ok: true, id: found.id, status: found.status || 'queued', reason: found.reason || '', source: found.source || '', category: found.category || '' } : { ok: false, error: 'unknown id (only the last ' + MAX_RECENT + ' are kept)' });
                 return true;
             }
-            if (sub === 'recent' && req.method === 'GET') { sendJson(res, 200, { recent: recent }); return true; }
+            if (sub === 'recent' && req.method === 'GET') { dropOld(); sendJson(res, 200, { recent: recent }); return true; }
             return false;
             } catch (e) { try { sendJson(res, 500, { error: 'internal error' }); } catch (e2) { /* the answer was already sent */ } return true; }
         }
