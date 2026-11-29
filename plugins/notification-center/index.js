@@ -621,7 +621,7 @@ module.exports = function (ctx) {
         try { ver = require('./manifest.json').version; } catch (e) { /* manifest not readable */ }
         return {
             name: 'notification-center', version: ver, apiVersion: 1,
-            features: ['category', 'status', 'ttl', 'replace', 'policy', 'image2', 'highlight'],
+            features: ['category', 'status', 'ttl', 'replace', 'policy', 'image2', 'highlight', 'sourceTime'],
             base: '/plugins/notification-center/api/',
             auth: 'Same as the rest of Vetro: no key with pairing off; with pairing on, other devices send "Authorization: Bearer <key>". Shards on the same TV call http://127.0.0.1:8099 and need no key.',
             enums: { level: Object.keys(LEVELS), mode: Object.keys(MODES), sound: soundNames() },
@@ -636,6 +636,7 @@ module.exports = function (ctx) {
                 image: { type: 'url', note: 'http/https picture under the message on the full-screen card, or the left icon of the overlay bar (PNG), for example the logo of the home club. The Shard fetches it.' },
                 image2: { type: 'url', note: 'A second http/https picture, for example the logo of the away club: next to `image` on the card, the right icon of the overlay bar (PNG). Same rules as image; `app` does not fill it.' },
                 highlight: { type: 'string', enum: ['image', 'image2'], note: 'That logo fades in and out in glass and panel, for example the club that scored.' },
+                sourceTime: { type: 'integer or string', note: 'When the source published this: milliseconds, an ISO date and time, or YYYY-MM-DD. Shown before the message in TV local time. Send only what the source says, never the time of sending.' },
                 app: { type: 'string', note: 'Id of an app installed on the TV (for example 9Ur5IzDKqV.TizenYouTube; GET /apps on Vetro lists them). Its icon is used as the picture when there is no image: the card shows it, the overlay bar uses it as its icon.' },
                 wallpaper: { type: 'url', note: 'http/https full-screen background behind the card. The Shard fetches it. It wins over `theme`.' },
                 theme: { type: 'string', enum: themeNames(), note: 'A default wallpaper for the full-screen card: sport or news (shipped with the Shard) or a theme you added (GET themes), used when the request has no `wallpaper`. A source can have its own default theme.' },
@@ -1007,6 +1008,17 @@ module.exports = function (ctx) {
         sendJson(res, 200, { ok: true, app: note.action.app });
     }
 
+    // `sourceTime`: when the source published what is being told. Milliseconds, an ISO date and time, or a date alone (YYYY-MM-DD).
+    // The TV shows it in its own local time before the message: the time for today, the day and the time otherwise.
+    function sourceStamp(v) {
+        var day = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null, d, now = new Date();
+        function two(n) { return (n < 10 ? '0' : '') + n; }
+        if (day) { d = new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])); } else if (typeof v === 'number' && v > 1e11) { d = new Date(v); } else if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) { d = new Date(v); } else { return ''; }
+        if (isNaN(d.getTime())) { return ''; }
+        var date = two(d.getDate()) + '/' + two(d.getMonth() + 1), time = two(d.getHours()) + ':' + two(d.getMinutes());
+        return '\uD83D\uDD52 ' + (day ? date : (d.toDateString() === now.toDateString() ? time : date + ' ' + time));
+    }
+
     function submit(b, headers, res, forcedSource) {
         b = rules.isObj(b) ? b : {};
         {
@@ -1035,7 +1047,7 @@ module.exports = function (ctx) {
             // ttl: after this many seconds the notification is old news and is not shown any more.
             var ttl = num(b.ttl);
             if (ttl >= 1) { secs = ttl > 3600 ? 3600 : ttl; }
-            var category = rules.cleanCategory(b.category);
+            var category = rules.cleanCategory(b.category), stamp = sourceStamp(b.sourceTime);
             noteSeen(source, category);
             prune();
             seq += 1;
@@ -1050,7 +1062,7 @@ module.exports = function (ctx) {
                 theme: rules.hasTheme(b.theme) ? b.theme : '',
                 priority: b.priority === 'high' ? 'high' : '',
                 action: cleanAction(b.action),
-                message: message,
+                message: stamp ? (stamp + ' · ' + message).slice(0, MAX_MESSAGE) : message,
                 level: has(LEVELS, b.level) ? b.level : 'info',
                 mode: mode,
                 duration: dur,
@@ -1063,6 +1075,8 @@ module.exports = function (ctx) {
             };
             var entry = { id: note.id, title: note.title, message: note.message, level: note.level, mode: note.mode, duration: note.duration, icon: note.icon, image: note.image, image2: note.image2, highlight: note.highlight, wallpaper: note.wallpaper, theme: note.theme, priority: note.priority, action: note.action ? note.action.label : '', source: source, category: category, status: 'queued', reason: '', sound: note.sound, volume: note.volume, at: Date.now() };
             var effective = { mode: note.mode, sound: note.sound, volume: note.volume || 100, duration: note.duration };
+            // The list keeps the message as it was sent, with the time apart, so that Resend does not write it twice.
+            if (stamp) { entry.message = message; entry.sourceTime = b.sourceTime; entry.stamp = stamp; }
             // Quiet hours: below the allowed level the notification is only recorded, never shown.
             if (note.priority !== 'high' && rules.isQuiet(settings, note.level, new Date())) {
                 entry.suppressed = true; entry.status = 'suppressed'; entry.reason = 'quiet hours';

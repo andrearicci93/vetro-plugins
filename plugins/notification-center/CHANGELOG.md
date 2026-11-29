@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.21
+
+- New field `sourceTime`: the time the source published the news, shown before the message.
+
 ## 0.30.20
 
 - Removed `imageFull` (0.30.18, 0.30.19): the picture stayed black on the TV it was tried on.

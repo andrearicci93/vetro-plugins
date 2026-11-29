@@ -38,6 +38,7 @@ JSON body. Only `message` is required.
 | `image` | http/https URL, max 290 | none | A picture, for example the logo of a club (the home one): under the message on the **full-screen card**, and the left icon of the **bar** (PNG). |
 | `image2` | http/https URL, max 290 | none | A **second picture**, for example the logo of the away club: next to `image` on the card, the right icon of the bar (PNG). Same rules as `image`. |
 | `highlight` | `image` or `image2` | none | That logo fades in and out, in `glass` and `panel` with `overlayMotion` on, for example the club that scored. Check that `GET api` lists the feature `highlight`. |
+| `sourceTime` | milliseconds, ISO date and time, or `YYYY-MM-DD` | none | **When the source published** what is being told. The TV shows it before the message in its own local time: `🕒 14:30` today, `🕒 27/11 22:15` another day, `🕒 27/11` for a date alone. It counts in the 200 characters. An unreadable value is ignored. `GET recent` keeps `sourceTime` and `stamp` apart from the message. Check that `GET api` lists the feature `sourceTime`. |
 | `wallpaper` | http/https URL, max 290 | none | A darkened full-screen background behind the card. Can be combined with `image`. |
 | `seconds` | integer 5-300 | `30` | How long it may wait in the queue (always at least `duration` + 20). |
 | `open` | boolean | `true` | `false` only queues it, without launching the app or its service. |
@@ -131,6 +132,8 @@ The bar shows one notification at a time, each for its `duration`; at most 5 wai
 
 The Notification Center is the hub: it sets the defaults and the quiet hours, and a Shard asks only for what its user chose.
 
+
+**Always say how old it is:** send `sourceTime` with the publication time the source gives (news: its publication date; weather: the reading; a match: the event; a guide: the start of the programme). With no trustworthy time, leave it out.
 1. **Send everything through the hub** (`POST notify`). No `paplay`, banner or bar of your own.
 2. **Discover** at start and every 10 minutes with `GET api`: `version`, `features`, `enums.sound`. Without `features` the hub is old: send only the old fields.
 3. Always send a fixed `source` (for example `match-alerts`, `epg-alerts`) and a `category` (`goal`, `civil`, `weather`, `news`, `reminder`).
