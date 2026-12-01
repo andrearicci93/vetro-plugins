@@ -25,7 +25,8 @@ rate limit and key (`X-NC-Key`), set through the API; the panel tab **Senders** 
 
 **Sounds** (optional): a request can ask for one of the TV's system sounds with `sound` (and `volume`); the default is silence. This Shard plays it with one fixed `paplay` command (see Permissions), at most one sound every 0.8 s, with a volume you set next to the selector (the system sounds are quiet, so 100 % is already boosted), and in time with the banner (the sound starts a delay after the request that you tune by ear, because the Shard cannot see when the banner appears). The **Try it** tab has one-click examples, a check that everything works, the sound tests and a goodie (10 seconds of a well-known tune played only with the notification sounds); the timing and your own sounds are in **Settings**.
 
-The panel (tabs **Send** (with the examples and tests), **Settings** (with the senders) and **System**) is bilingual (English by default, Portuguese optional) and has a form, a request generator, links to the documentation, an icon
+The panel (tabs **Send** (with the examples and tests), **Settings** (with the senders) and **System**) is bilingual (English by default, Portuguese optional) and has a form, links to the
+[request generator](https://mclaudiopt.github.io/tv-notification-center/gerador.html) and to the documentation, each with a button that copies its address, an icon
 picker (emoji list bundled in `emoji.json`: Unicode CLDR data from [emojibase-data](https://github.com/milesj/emojibase), MIT, no network) and an
 installation status card.
 
@@ -41,7 +42,9 @@ themselves, the styles in `app/service/dashboard.js`.
 - One main button per view, the others quiet, delete buttons in the danger colour; underlined tabs; segmented views and filter chips that expose
   their pressed state; status chips with a dot.
 - Vetro defines no slider: the native one, with the accent colour.
-- The preview sits on the left of the settings it shows. One card per group with a purpose icon; labels tied to their fields; success in a toast, errors
+- Exception to the common preview rule: the Notification Center has no preview in its panel, because the result is seen on the TV (the examples send a
+  real notification) and the space in the bundle is limited. Other Shards keep the rule.
+- One card per group with a purpose icon; labels tied to their fields; success in a toast, errors
   in place; an inline confirmation before anything is deleted; an empty list is one sentence; long explanations behind a disclosure.
 
 ## Permissions

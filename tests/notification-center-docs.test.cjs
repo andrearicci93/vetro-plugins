@@ -44,6 +44,19 @@ test('every enum value GET api lists is documented in API.md', () => {
     for (const [name, values] of Object.entries(api.enums || {})) for (const v of values) assert.ok(apiMd.includes(String(v)), 'API.md does not mention ' + name + ' value ' + v);
 });
 
+test('the panel links to the request generator and the documentation, without the removed blocks or orphan ids', () => {
+    const ui = read('ui.html');
+    assert.match(ui, /href="https:\/\/mclaudiopt\.github\.io\/tv-notification-center\/gerador\.html" id="link-gen"/);
+    assert.match(ui, /href="https:\/\/github\.com\/mclaudiopt\/tv-notification-center" id="link-doc"/);
+    assert.deepEqual(ui.match(/data-copy="[\w-]+"/g), ['data-copy="link-gen"', 'data-copy="link-doc"']);
+    assert.doesNotMatch(ui, /id="(scene|dyn|reqtabs|reqcode|doclist|hooklist|h_save|hurl)"|preview\(|api\("hooks"/);
+    const ids = new Set((ui.match(/\bid="[\w-]+"/g) || []).map(m => m.slice(4, -1)));
+    const used = (ui.match(/\$\("[\w-]+"\)/g) || []).map(m => m.slice(3, -2));
+    assert.deepEqual(used.filter(id => !ids.has(id)), []);
+    for (const id of ['g_secs', 'g_strict', 'r_save']) assert.ok(ids.has(id), 'repeats and unknown senders stays: ' + id);
+    for (const route of ['hooks', 'hook/<name>']) assert.ok(api.endpoints.some(e => e.path === route), 'route stays: ' + route);
+});
+
 test('the README points at API.md and the CHANGELOG', () => {
     assert.match(readme, /\(API\.md\)/);
     assert.match(readme, /\(CHANGELOG\.md\)/);

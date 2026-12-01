@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.22
+
+- Smaller panel. Removed the TV preview, the "Request for other apps and Shards" block, the documentation list and the webhook editor.
+- Instead, a card "Help on GitHub" links to a request generator (English and Portuguese, also creates and deletes webhooks) and to the documentation, each with a button that copies the address.
+- Saved webhooks keep working and every API route is unchanged. "Repeats and unknown senders" stays.
+
 ## 0.30.21
 
 - New field `sourceTime`: the time the source published the news, shown before the message.

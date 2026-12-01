@@ -7,7 +7,9 @@ The same description is available from the Shard itself: `GET /plugins/notificat
 validates the requests. Use it to discover what a given TV supports.
 
 > **Rule for contributors.** A new field, mode or route is added in four places together: the code (`index.js`, plus `nt.js` / `svc` if it changes what is shown), the
-> self-description (`describe()` in `index.js`), this file, and the panel (`ui.html`). Fields are only ever added, never renamed or removed, so existing senders keep working.
+> self-description (`describe()` in `index.js`), this file, and the panel (`ui.html`) or the request generator. Fields are only ever added, never renamed or removed, so existing senders keep working.
+>
+> **No code to write by hand:** the [request generator](https://mclaudiopt.github.io/tv-notification-center/gerador.html) builds these requests step by step, webhooks included.
 
 ## Where to send
 
