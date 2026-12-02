@@ -151,6 +151,16 @@ body {
   border-color: rgba(143, 186, 255, .4);
   color: var(--link);
 }
+.status-badge.is-retryable {
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: filter .12s, transform .05s;
+}
+.status-badge.is-retryable:hover { filter: brightness(1.15); }
+.status-badge.is-retryable:active { transform: scale(.97); }
+.status-badge.is-retryable:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 .btn-collapse {
   width: 28px;
@@ -468,7 +478,7 @@ button.danger:hover { background: rgba(248, 81, 73, .22); }
   cursor: crosshair;
   touch-action: none;
 }
-.screen-frame img {
+.screen-frame img, .screen-frame canvas {
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -738,6 +748,38 @@ button.danger:hover { background: rgba(248, 81, 73, .22); }
   height: 15px;
   accent-color: var(--action);
 }
+.preset-switch button, .capture-switch button {
+  padding: 2px 8px;
+  font-size: 11px;
+  height: 22px;
+}
+.quality-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-family: monospace;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1px 7px;
+  height: 22px;
+  white-space: nowrap;
+}
+.quality-ctrl input[type="range"] {
+  width: 64px;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--action);
+}
+#lbl-stream-quality {
+  min-width: 18px;
+  text-align: right;
+  color: var(--text);
+  font-weight: 600;
+}
 #only-theater-actions {
   display: none;
   align-items: center;
@@ -918,6 +960,7 @@ body.is-screen-only #only-theater-actions {
       <div class="screen-stage" id="screen-stage">
         <div class="screen-frame" id="screen-frame">
           <img id="screen-img" src="" alt="TV Screen" draggable="false">
+          <canvas id="screen-canvas" width="960" height="540" aria-label="TV Screen"></canvas>
           <div id="tv-cursor" aria-hidden="true"></div>
           <div id="dpad-overlay" aria-hidden="true">
             <span class="dpad-zone-hint dpad-zone-up">▲</span>
@@ -947,11 +990,27 @@ body.is-screen-only #only-theater-actions {
           <span id="dpad-tools" style="display:none;align-items:center;gap:6px">
             <button type="button" id="btn-preview-back" class="btn-mini" title="Send Back to TV">↩ Back</button>
           </span>
-          <label class="auto-refresh-label">
+          <label class="auto-refresh-label" title="Continuous low-latency live TV display">
             <input type="checkbox" id="chk-auto-refresh">
-            <span>Auto-refresh</span>
+            <span>Live stream</span>
           </label>
-          <span id="screen-time" style="font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px;display:inline-block;vertical-align:middle"></span>
+          <span id="stream-quality-controls" style="display:none;align-items:center;gap:6px;flex-wrap:wrap">
+            <div class="mode-switch preset-switch" role="group" aria-label="Live stream resolution preset">
+              <button type="button" id="btn-preset-fast" title="Fast (640×360, Q45, lowest bandwidth)">Fast</button>
+              <button type="button" id="btn-preset-balanced" class="active" title="Balanced (960×540, Q55, recommended)">Balanced</button>
+              <button type="button" id="btn-preset-hd" title="HD (1280×720, Q72, sharp detail)">HD</button>
+            </div>
+            <label class="quality-ctrl" title="Fine-tune live stream JPEG quality (20-95)">
+              <span>Q</span>
+              <input type="range" id="rng-stream-quality" min="20" max="95" step="5" value="55">
+              <span id="lbl-stream-quality">55</span>
+            </label>
+          </span>
+          <div class="mode-switch capture-switch" id="capture-mode-switch" role="group" aria-label="Capture backend">
+            <button type="button" id="btn-cap-auto" class="active" title="Hardware direct capture with automatic Wayland fallback (captures live TV &amp; video)">Auto</button>
+            <button type="button" id="btn-cap-wayland" title="Force Wayland software capture (use if hardware capture shows wrong colors or aspect ratio)">Wayland</button>
+          </div>
+          <span id="screen-time" style="font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px;display:inline-block;vertical-align:middle"></span>
         </div>
         <div class="screen-action-group">
           <span id="only-theater-actions">
@@ -1149,14 +1208,21 @@ var hostFromUrl = location.hostname || "";
 var isFallbackHost = !hostFromUrl || hostFromUrl === "127.0.0.1" || hostFromUrl === "localhost" || hostFromUrl === "::1" || hostFromUrl === "[::1]";
 var tvIp = hostFromUrl || "127.0.0.1";
 var tvToken = null;
+var tvDeviceTag = null;
+var tvTokenIsLegacy = false;
 var ws = null;
 var wsConnected = false;
 var wsConnecting = false;
 var wsMouseReady = false;
 var activePort = 8002;
 var activeHoldKey = null;
-var authRetryCount = 0;
-var MAX_AUTH_RETRIES = 3;
+var authAttempts = 0;
+var MAX_AUTH_ATTEMPTS = 2;
+var authRetryTimer = null;
+var wsOpenedOnce = false;
+var statusCanRetry = false;
+var lastRetryStatus = null;
+var statusRestoreTimer = null;
 
 var isTouch = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
 var isMobile = /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
@@ -1210,39 +1276,100 @@ if (btnCopyCert) {
 
 if (btnReconnect) {
   btnReconnect.onclick = function () {
-    authRetryCount = 0;
-    setStatus("Connecting…", "busy");
-    if (ws) { try { ws.close(); } catch (e) {} }
-    wsConnected = false;
-    wsConnecting = false;
-    initWS();
+    retryPairing();
   };
 }
 
 if (btnRepair) {
   btnRepair.onclick = function () {
-    authRetryCount = 0;
+    if (authRetryTimer) {
+      clearTimeout(authRetryTimer);
+      authRetryTimer = null;
+    }
+    authAttempts = 0;
     tvToken = null;
+    tvTokenIsLegacy = false;
+    lastRetryStatus = null;
+    setStatus("Resetting pairing…", "busy");
     fetch("savetoken", {
       method: "POST",
       headers: { "Content-Type": "text/plain" },
       body: JSON.stringify({ reset: true })
     }).then(function () {
-      setStatus("Pairing reset. Reconnecting…", "busy");
-      if (ws) { try { ws.close(); } catch (e) {} }
-      wsConnected = false;
-      wsConnecting = false;
-      initWS();
+      retryPairing();
     }).catch(function () {
-      initWS();
+      retryPairing();
     });
   };
 }
 
-function setStatus(msg, cls) {
+function setStatus(msg, cls, canRetry) {
+  if (statusRestoreTimer) {
+    clearTimeout(statusRestoreTimer);
+    statusRestoreTimer = null;
+  }
+  statusCanRetry = !!canRetry;
   statusEl.textContent = msg;
-  statusEl.className = "status-badge" + (cls ? " " + cls : "");
-  statusEl.title = msg;
+  statusEl.className = "status-badge" + (cls ? " " + cls : "") + (statusCanRetry ? " is-retryable" : "");
+  if (statusCanRetry) {
+    lastRetryStatus = { msg: msg, cls: cls };
+    statusEl.setAttribute("role", "button");
+    statusEl.setAttribute("tabindex", "0");
+    statusEl.title = msg + " — Tap to retry pairing";
+  } else {
+    statusEl.removeAttribute("role");
+    statusEl.removeAttribute("tabindex");
+    statusEl.title = msg;
+    if (cls === "ok" && wsConnected) {
+      lastRetryStatus = null;
+    } else if (!wsConnected && !wsConnecting && lastRetryStatus) {
+      statusRestoreTimer = setTimeout(function () {
+        statusRestoreTimer = null;
+        if (!wsConnected && !wsConnecting && lastRetryStatus) {
+          setStatus(lastRetryStatus.msg, lastRetryStatus.cls, true);
+        }
+      }, 2500);
+    }
+  }
+}
+
+function retryPairing() {
+  if (authRetryTimer) {
+    clearTimeout(authRetryTimer);
+    authRetryTimer = null;
+  }
+  if (statusRestoreTimer) {
+    clearTimeout(statusRestoreTimer);
+    statusRestoreTimer = null;
+  }
+  authAttempts = 0;
+  var prevWs = ws;
+  ws = null;
+  if (prevWs) {
+    try { prevWs.close(); } catch (e) {}
+  }
+  wsConnected = false;
+  wsConnecting = false;
+  wsMouseReady = false;
+  initWS();
+}
+
+if (statusEl) {
+  statusEl.addEventListener("click", function (e) {
+    if (!statusCanRetry) return;
+    e.stopPropagation();
+    retryPairing();
+    try { statusEl.blur(); } catch (err) {}
+  });
+  statusEl.addEventListener("keydown", function (e) {
+    if (!statusCanRetry) return;
+    if (e.key === "Enter" || e.key === " " || e.keyCode === 13 || e.keyCode === 32) {
+      e.preventDefault();
+      e.stopPropagation();
+      retryPairing();
+      try { statusEl.blur(); } catch (err) {}
+    }
+  });
 }
 
 function utf8b64(str) {
@@ -1250,14 +1377,6 @@ function utf8b64(str) {
 }
 
 function getClientAppName() {
-  var stored = null;
-  try {
-    stored = localStorage.getItem("vetro_client_name");
-  } catch (e) {}
-  if (stored && typeof stored === "string" && stored.replace(/^\s+|\s+$/g, "").length > 0) {
-    return stored.replace(/^\s+|\s+$/g, "").slice(0, 30);
-  }
-
   var ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
   var dev = "Device";
   if (/Android/i.test(ua)) dev = "Android";
@@ -1267,6 +1386,10 @@ function getClientAppName() {
   else if (/Macintosh|Mac OS/i.test(ua)) dev = "Mac";
   else if (/CrOS/i.test(ua)) dev = "ChromeOS";
   else if (/Linux/i.test(ua)) dev = "Linux";
+
+  if (tvDeviceTag && /^[0-9a-f]{4}$/i.test(tvDeviceTag)) {
+    return ("Vetro (" + dev + " #" + tvDeviceTag.toLowerCase() + ")").slice(0, 30);
+  }
 
   var browser = "";
   if (/Edg\//i.test(ua)) browser = "Edge";
@@ -1382,9 +1505,15 @@ function sendKey(key, shift, ctrl) {
 }
 
 function initWS() {
-  if (wsConnected) return;
-  if (wsConnecting) return;
+  if (wsConnected || wsConnecting) return;
+  if (authRetryTimer) {
+    clearTimeout(authRetryTimer);
+    authRetryTimer = null;
+  }
   wsConnecting = true;
+  authAttempts++;
+  var attemptNum = authAttempts;
+  var authHandled = false;
   setStatus("Connecting to TV…", "busy");
 
   var port = 8002;
@@ -1402,31 +1531,53 @@ function initWS() {
     wsConnecting = false;
     wsConnected = false;
     certBanner.style.display = "block";
-    setStatus("Cert required", "warn");
+    setStatus("Cert required ↻", "warn", true);
     return;
   }
 
   var opened = false;
   var connTimer = setTimeout(function () {
-    if (!opened && wsConnecting && ws === currentWs) {
+    if (ws !== currentWs) return;
+    if (!opened && wsConnecting) {
       try { currentWs.close(); } catch (e) {}
       wsConnecting = false;
       certBanner.style.display = "block";
-      setStatus("Cert required", "warn");
+      setStatus("Cert required ↻", "warn", true);
     }
   }, 3500);
 
+  function handleAuthFailure(reason) {
+    if (authHandled) return;
+    authHandled = true;
+    clearTimeout(connTimer);
+    wsConnected = false;
+    wsConnecting = false;
+    wsMouseReady = false;
+    if (attemptNum < MAX_AUTH_ATTEMPTS) {
+      setStatus((reason === "denied" ? "Pairing denied" : "Pairing timeout") + " (" + attemptNum + "/" + MAX_AUTH_ATTEMPTS + ")", "warn", true);
+      authRetryTimer = setTimeout(function () {
+        authRetryTimer = null;
+        initWS();
+      }, 2000);
+    } else {
+      setStatus(reason === "denied" ? "Pairing denied ↻" : "Pairing timed out ↻", "err", true);
+    }
+  }
+
   currentWs.onopen = function () {
+    if (ws !== currentWs) return;
     opened = true;
+    wsOpenedOnce = true;
     clearTimeout(connTimer);
     if (!tvToken) {
-      setStatus("Select 'Allow' on TV", "warn");
+      setStatus("Select 'Allow' (" + attemptNum + "/" + MAX_AUTH_ATTEMPTS + ")", "warn");
     } else {
       setStatus("Authenticating…", "busy");
     }
   };
 
   currentWs.onmessage = function (e) {
+    if (ws !== currentWs) return;
     try {
       var msg = JSON.parse(e.data);
       if (msg.event === "ms.channel.connect") {
@@ -1434,7 +1585,8 @@ function initWS() {
         wsConnecting = false;
         wsMouseReady = false;
         activePort = 8002;
-        authRetryCount = 0;
+        authAttempts = 0;
+        lastRetryStatus = null;
         try {
           currentWs.send(JSON.stringify({
             method: "ms.remote.control",
@@ -1443,49 +1595,49 @@ function initWS() {
           wsMouseReady = true;
         } catch (mErr) {}
         var t = msg.data && msg.data.token ? String(msg.data.token) : null;
-        if (t && t !== tvToken) {
-          tvToken = t;
+        if ((t && t !== tvToken) || (tvTokenIsLegacy && (t || tvToken))) {
+          var saveTok = t || tvToken;
+          tvToken = saveTok;
+          tvTokenIsLegacy = false;
           fetch("savetoken", {
             method: "POST",
             headers: { "Content-Type": "text/plain" },
-            body: JSON.stringify({ token: t })
+            body: JSON.stringify({ token: saveTok })
           }).catch(function () {});
         }
         setStatus("Connected ✔ Ready", "ok");
         certBanner.style.display = "none";
       } else if (msg.event === "ms.channel.unauthorized") {
-        wsConnected = false;
-        wsConnecting = false;
-        wsMouseReady = false;
         tvToken = null;
+        tvTokenIsLegacy = false;
         fetch("savetoken", {
           method: "POST",
           headers: { "Content-Type": "text/plain" },
           body: JSON.stringify({ reset: true })
         }).catch(function () {});
-        authRetryCount++;
-        if (authRetryCount <= MAX_AUTH_RETRIES) {
-          setStatus("Pairing denied (" + authRetryCount + "/" + MAX_AUTH_RETRIES + ")", "warn");
-          setTimeout(function () { initWS(); }, 2000);
-        } else {
-          setStatus("Pairing denied", "err");
-        }
+        try { currentWs.close(); } catch (cErr) {}
+        handleAuthFailure("denied");
+      } else if (msg.event === "ms.channel.timeOut") {
+        try { currentWs.close(); } catch (tErr) {}
+        handleAuthFailure("timeout");
       }
     } catch (err) {}
   };
 
   currentWs.onerror = function () {
+    if (ws !== currentWs) return;
     clearTimeout(connTimer);
     wsConnected = false;
     wsConnecting = false;
     wsMouseReady = false;
     if (!opened) {
       certBanner.style.display = "block";
-      setStatus("Cert required", "warn");
+      setStatus("Cert required ↻", "warn", true);
     }
   };
 
   currentWs.onclose = function () {
+    if (ws !== currentWs) return;
     clearTimeout(connTimer);
     var wasConn = wsConnected;
     wsConnected = false;
@@ -1493,17 +1645,11 @@ function initWS() {
     wsMouseReady = false;
     if (!opened) {
       certBanner.style.display = "block";
-      setStatus("Cert required", "warn");
+      setStatus("Cert required ↻", "warn", true);
     } else if (!wasConn) {
-      authRetryCount++;
-      if (authRetryCount <= MAX_AUTH_RETRIES) {
-        setStatus("Pairing timeout (" + authRetryCount + "/" + MAX_AUTH_RETRIES + ")", "warn");
-        setTimeout(function () { initWS(); }, 2000);
-      } else {
-        setStatus("Pairing timed out", "err");
-      }
+      handleAuthFailure("timeout");
     } else {
-      setStatus("Disconnected", "warn");
+      setStatus("Disconnected ↻", "warn", true);
     }
   };
 }
@@ -1518,7 +1664,17 @@ Promise.all([
     tvIp = d.tvIp;
     updateCertUrl();
   }
+  if (d && d.stream) {
+    updateStreamConfigUI(d.stream);
+  }
+  if (d && d.capture) {
+    updateCaptureUI(d.capture);
+  }
   if (tokRes && tokRes.ok) {
+    tvDeviceTag = (typeof tokRes.deviceTag === "string" && /^[0-9a-f]{4}$/i.test(tokRes.deviceTag))
+      ? tokRes.deviceTag.toLowerCase()
+      : null;
+    tvTokenIsLegacy = !!tokRes.legacy;
     if (typeof tokRes.token === "string" && tokRes.token.length > 0) {
       tvToken = tokRes.token;
     } else {
@@ -1595,9 +1751,13 @@ function sendText(text, submit) {
       })
       .catch(function () { setStatus("Network error", "err"); });
   } else {
-    certBanner.style.display = "block";
-    setStatus("Unicode text input requires TV certificate approval (see banner above)", "warn");
-    initWS();
+    if (!wsOpenedOnce) {
+      certBanner.style.display = "block";
+      setStatus("Unicode requires TV permission (see banner)", "warn", true);
+    } else {
+      setStatus("Retrying TV connection…", "busy");
+    }
+    retryPairing();
   }
 }
 
@@ -1790,6 +1950,17 @@ function sendSubmit() {
     .catch(function () { setStatus("Network error", "err"); });
 }
 
+function isTextInputFocused() {
+  var el = document.activeElement;
+  if (!el) return false;
+  if (el.tagName === "TEXTAREA") return true;
+  if (el.tagName === "INPUT") {
+    var t = (el.type || "text").toLowerCase();
+    return !el.readOnly && (t === "text" || t === "search" || t === "url" || t === "tel" || t === "email" || t === "password" || t === "number");
+  }
+  return false;
+}
+
 document.addEventListener("keydown", function (e) {
   // Always handle Ctrl+Enter / Cmd+Enter as OK click everywhere
   if ((e.key === "Enter" || e.keyCode === 13) && (e.ctrlKey || e.metaKey)) {
@@ -1801,7 +1972,7 @@ document.addEventListener("keydown", function (e) {
   }
 
   // If focus is inside an input or textarea, let native input handling proceed
-  if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA")) {
+  if (isTextInputFocused()) {
     return;
   }
 
@@ -1926,7 +2097,7 @@ document.addEventListener("keydown", function (e) {
 });
 
 document.addEventListener("paste", function (e) {
-  if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA")) {
+  if (isTextInputFocused()) {
     return;
   }
   var clip = e.clipboardData || window.clipboardData;
@@ -1942,7 +2113,7 @@ document.addEventListener("paste", function (e) {
 });
 
 document.addEventListener("keyup", function (e) {
-  if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA")) {
+  if (isTextInputFocused()) {
     return;
   }
   if (e.key === "Backspace" && activeHoldKey === "BackSpace") {
@@ -2047,9 +2218,6 @@ function toggleKeyboardCollapse(e) {
   if (e && e.target && (e.target.closest("#status") || e.target.closest("a") || e.target.closest("input"))) return;
   var collapsed = boxKeyboard.classList.toggle("is-collapsed");
   btnToggleKeyboard.setAttribute("aria-expanded", collapsed ? "false" : "true");
-  try {
-    localStorage.setItem("vetro_keyboard_collapsed", collapsed ? "1" : "0");
-  } catch (err) {}
 }
 
 if (btnToggleKeyboard && boxKeyboard) {
@@ -2060,12 +2228,6 @@ if (btnToggleKeyboard && boxKeyboard) {
   if (keyboardHeader) {
     keyboardHeader.addEventListener("click", toggleKeyboardCollapse);
   }
-  try {
-    if (localStorage.getItem("vetro_keyboard_collapsed") === "1") {
-      boxKeyboard.classList.add("is-collapsed");
-      btnToggleKeyboard.setAttribute("aria-expanded", "false");
-    }
-  } catch (err) {}
 }
 
 var boxPlayback = document.getElementById("box-playback");
@@ -2076,9 +2238,6 @@ function togglePlaybackCollapse(e) {
   if (e && e.target && (e.target.closest("a") || e.target.closest("button:not(.btn-collapse)"))) return;
   var collapsed = boxPlayback.classList.toggle("is-collapsed");
   btnTogglePlayback.setAttribute("aria-expanded", collapsed ? "false" : "true");
-  try {
-    localStorage.setItem("vetro_playback_collapsed", collapsed ? "1" : "0");
-  } catch (err) {}
 }
 
 if (btnTogglePlayback && boxPlayback) {
@@ -2089,12 +2248,6 @@ if (btnTogglePlayback && boxPlayback) {
   if (playbackHeader) {
     playbackHeader.addEventListener("click", togglePlaybackCollapse);
   }
-  try {
-    if (localStorage.getItem("vetro_playback_collapsed") === "1") {
-      boxPlayback.classList.add("is-collapsed");
-      btnTogglePlayback.setAttribute("aria-expanded", "false");
-    }
-  } catch (err) {}
 }
 
 // Screen preview, interactive pointer / D-Pad, standalone tab & fullscreen orientation logic
@@ -2104,12 +2257,21 @@ var screenHeader = document.getElementById("screen-header");
 var screenStage = document.getElementById("screen-stage");
 var screenFrame = document.getElementById("screen-frame");
 var screenImg = document.getElementById("screen-img");
+var screenCanvas = document.getElementById("screen-canvas");
 var tvCursor = document.getElementById("tv-cursor");
 var screenSpinner = document.getElementById("screen-spinner");
 var screenTime = document.getElementById("screen-time");
 var screenHint = document.getElementById("screen-hint");
 var btnRefreshScreen = document.getElementById("btn-refresh-screen");
 var chkAutoRefresh = document.getElementById("chk-auto-refresh");
+var streamQualityControls = document.getElementById("stream-quality-controls");
+var btnPresetFast = document.getElementById("btn-preset-fast");
+var btnPresetBalanced = document.getElementById("btn-preset-balanced");
+var btnPresetHd = document.getElementById("btn-preset-hd");
+var btnCapAuto = document.getElementById("btn-cap-auto");
+var btnCapWayland = document.getElementById("btn-cap-wayland");
+var rngStreamQuality = document.getElementById("rng-stream-quality");
+var lblStreamQuality = document.getElementById("lbl-stream-quality");
 
 var linkStandalone = document.getElementById("link-standalone");
 var standaloneBanner = document.getElementById("standalone-banner");
@@ -2123,6 +2285,7 @@ var btnRotateScreen = document.getElementById("btn-rotate-screen");
 var btnNativeFs = document.getElementById("btn-native-fs");
 var btnTheaterInput = document.getElementById("btn-theater-input");
 var theaterInputActive = false;
+var theaterInputSet = false;
 
 var btnModePointer = document.getElementById("btn-mode-pointer");
 var btnModeDpad = document.getElementById("btn-mode-dpad");
@@ -2136,6 +2299,7 @@ var btnPreviewBack = document.getElementById("btn-preview-back");
 
 var screenCapturing = false;
 var hasScreenImage = false;
+var lastShotBlobUrl = null;
 var autoRefreshTimer = null;
 var previewMode = "pointer";
 var rightClickArmed = false;
@@ -2214,9 +2378,9 @@ function setRotatedLandscape(on) {
 
 function setTheaterInput(on) {
   theaterInputActive = !!on;
+  theaterInputSet = true;
   document.body.classList.toggle("has-theater-input", theaterInputActive);
   if (btnTheaterInput) btnTheaterInput.classList.toggle("active", theaterInputActive);
-  try { localStorage.setItem("vetro_theater_input", theaterInputActive ? "1" : "0"); } catch (e) {}
   setTimeout(fitScreenFrame, 30);
 }
 
@@ -2232,13 +2396,7 @@ function setScreenOnlyMode(on, syncHash) {
     if (!hasScreenImage && !screenCapturing) {
       fetchScreenshot();
     }
-    var savedInput = null;
-    try { savedInput = localStorage.getItem("vetro_theater_input"); } catch (e) {}
-    if (savedInput !== null) {
-      setTheaterInput(savedInput === "1");
-    } else {
-      setTheaterInput(!!isMobile);
-    }
+    setTheaterInput(theaterInputSet ? theaterInputActive : !!isMobile);
   } else {
     document.body.classList.remove("has-theater-input");
     if (btnTheaterInput) btnTheaterInput.classList.remove("active");
@@ -2418,8 +2576,14 @@ function spawnRipple(pctX, pctY, altColor) {
   }, 450);
 }
 
+function getActiveScreenEl() {
+  if (screenCanvas && screenCanvas.style.display !== "none") return screenCanvas;
+  return screenImg;
+}
+
 function getTvCoords(clientX, clientY) {
-  var rect = screenImg.getBoundingClientRect();
+  var el = getActiveScreenEl();
+  var rect = el ? el.getBoundingClientRect() : { width: 0, height: 0, left: 0, top: 0 };
   if (!rect.width || !rect.height) {
     return { x: 960, y: 540, pctX: 50, pctY: 50, relX: 0.5, relY: 0.5 };
   }
@@ -2493,6 +2657,7 @@ function wsJumpCursor(tx, ty) {
   curTvY = ty;
 }
 
+var MOUSE_HTTP_TIMEOUT_MS = 4000;
 var mouseHttpBusy = false;
 var mouseHttpQueue = [];
 var wheelTimer = null;
@@ -2530,14 +2695,43 @@ function drainMouseHttp() {
     item = { action: "drag", dx: step.sx, dy: step.sy };
   }
   mouseHttpBusy = true;
-  fetch("mouse", {
+  var finished = false;
+  var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+  var timer = setTimeout(function () {
+    if (ctrl) {
+      try { ctrl.abort(); } catch (e) {}
+    }
+    finish(true);
+  }, MOUSE_HTTP_TIMEOUT_MS);
+  function finish(timedOut) {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    if (timedOut && mouseHttpQueue.length > 0) {
+      var keepUp = false;
+      for (var i = 0; i < mouseHttpQueue.length; i++) {
+        if (mouseHttpQueue[i] && mouseHttpQueue[i].action === "up") keepUp = true;
+      }
+      mouseHttpQueue = keepUp ? [{ action: "up" }] : [];
+    }
+    mouseHttpBusy = false;
+    drainMouseHttp();
+  }
+  var opts = {
     method: "POST",
     headers: { "Content-Type": "text/plain" },
     body: JSON.stringify(item)
-  }).catch(function () {}).then(function () {
-    mouseHttpBusy = false;
-    drainMouseHttp();
-  });
+  };
+  if (ctrl) opts.signal = ctrl.signal;
+  try {
+    fetch("mouse", opts).then(function () {
+      finish(false);
+    }, function () {
+      finish(false);
+    });
+  } catch (e) {
+    finish(false);
+  }
 }
 
 function postMouseFallback(payload) {
@@ -2674,15 +2868,8 @@ function setPreviewMode(mode) {
       ? "D-Pad mode (YouTube & TV apps): Swipe to move focus · Tap edges (▲▼◀▶) or center (OK) · Right-click: Back"
       : "Tap: click · Double-tap: double-click · Hold or drag: press & drag · Right-click or Shift+Wheel supported";
   }
-  try { localStorage.setItem("vetro_preview_mode", previewMode); } catch (e) {}
   if (isScreenOnly) fitScreenFrame();
 }
-
-try {
-  if (localStorage.getItem("vetro_preview_mode") === "dpad") {
-    setPreviewMode("dpad");
-  }
-} catch (e) {}
 
 if (btnModePointer) {
   btnModePointer.onclick = function () { setPreviewMode("pointer"); };
@@ -2711,7 +2898,7 @@ if (btnPreviewBack) {
 }
 
 function isPreviewInteractive() {
-  return !!(hasScreenImage && screenImg && screenFrame);
+  return !!(hasScreenImage && screenFrame && (screenImg || screenCanvas));
 }
 
 if (screenFrame) {
@@ -2942,51 +3129,595 @@ if (screenFrame) {
   });
 }
 
+var streamFailCount = 0;
+var streamFallbackPolling = false;
+var forceImgStreamFallback = false;
+var currentStreamPreset = "balanced";
+var currentStreamWidth = 960;
+var currentStreamHeight = 540;
+var currentStreamQuality = 55;
+var captureMode = "auto";
+var captureBackendInfo = null;
+var binStreamAbort = null;
+var canvasDecodeBusy = false;
+var canvasPendingFrame = null;
+var fpsWindowCount = 0;
+var fpsWindowStart = 0;
+var currentLiveFps = 0;
+var lastLiveLabelText = "";
+var lastStreamFrameW = 0;
+var lastStreamFrameH = 0;
+var binFirstFrameReceived = false;
+var shotRequestId = 0;
+var supportsBinCanvas = !!(window.fetch && window.ReadableStream && window.createImageBitmap &&
+  window.AbortController && screenCanvas && screenCanvas.getContext);
+var STREAM_PRESET_DEFAULTS = {
+  fast: { width: 640, height: 360, quality: 45 },
+  balanced: { width: 960, height: 540, quality: 55 },
+  hd: { width: 1280, height: 720, quality: 72 }
+};
+
+function updateCaptureUI(cap) {
+  if (!cap || typeof cap !== "object") return;
+  if (cap.mode === "auto" || cap.mode === "wayland") {
+    captureMode = cap.mode;
+  }
+  captureBackendInfo = cap;
+  if (btnCapAuto) btnCapAuto.classList.toggle("active", captureMode === "auto");
+  if (btnCapWayland) btnCapWayland.classList.toggle("active", captureMode === "wayland");
+  if (screenTime) {
+    var parts = [];
+    if (cap.activeBackend) parts.push("backend=" + cap.activeBackend);
+    if (cap.hwArch) parts.push("arch=" + cap.hwArch);
+    if (cap.hwAbi) parts.push("abi=" + cap.hwAbi);
+    if (cap.hwReason) parts.push("info=" + cap.hwReason);
+    screenTime.title = parts.join(" · ");
+  }
+}
+
+function refreshCaptureStatus() {
+  fetch("status", { cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d && d.capture) {
+        updateCaptureUI(d.capture);
+        if (chkAutoRefresh && chkAutoRefresh.checked && !streamFallbackPolling && currentLiveFps >= 0) {
+          formatLiveStreamLabel(lastStreamFrameW || currentStreamWidth, lastStreamFrameH || currentStreamHeight);
+        }
+      }
+    })
+    .catch(function () {});
+}
+
+function getBackendBadgeText() {
+  var ab = captureBackendInfo && captureBackendInfo.activeBackend;
+  if (ab === "hw") return "⚡ HW";
+  if (ab === "wayland") return "Wayland";
+  return (captureMode === "wayland") ? "Wayland" : "🔴 Live";
+}
+
+function setScreenTimeText(txt) {
+  if (!screenTime || txt === lastLiveLabelText) return;
+  lastLiveLabelText = txt;
+  screenTime.textContent = txt;
+}
+
+function formatLiveStreamLabel(w, h) {
+  var badge = getBackendBadgeText();
+  var fpsPart = currentLiveFps > 0 ? (" · " + currentLiveFps + " fps") : "";
+  var dimPart = (w && h) ? (" · " + w + "×" + h) : "";
+  setScreenTimeText(badge + fpsPart + dimPart + " · Q" + currentStreamQuality);
+}
+
+function postCaptureMode(mode) {
+  if (mode !== "auto" && mode !== "wayland") return;
+  captureMode = mode;
+  if (btnCapAuto) btnCapAuto.classList.toggle("active", captureMode === "auto");
+  if (btnCapWayland) btnCapWayland.classList.toggle("active", captureMode === "wayland");
+  if (chkAutoRefresh && chkAutoRefresh.checked && screenTime) {
+    screenTime.textContent = "Switching capture to " + (mode === "auto" ? "Auto (HW)" : "Wayland") + "…";
+  }
+  fetch("capture_mode", {
+    method: "POST",
+    headers: { "Content-Type": "text/plain" },
+    body: JSON.stringify({ mode: mode })
+  }).then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d && d.ok && d.capture) {
+        updateCaptureUI(d.capture);
+      }
+      setTimeout(refreshCaptureStatus, 450);
+    })
+    .catch(function () {});
+}
+
+if (btnCapAuto) {
+  btnCapAuto.addEventListener("click", function () {
+    postCaptureMode("auto");
+    btnCapAuto.blur();
+  });
+}
+if (btnCapWayland) {
+  btnCapWayland.addEventListener("click", function () {
+    postCaptureMode("wayland");
+    btnCapWayland.blur();
+  });
+}
+
+function updateStreamQualityVisibility() {
+  if (!streamQualityControls) return;
+  streamQualityControls.style.display = (chkAutoRefresh && chkAutoRefresh.checked) ? "inline-flex" : "none";
+  if (isScreenOnly) fitScreenFrame();
+}
+
+function updatePresetButtons(mode) {
+  currentStreamPreset = mode;
+  if (btnPresetFast) btnPresetFast.classList.toggle("active", mode === "fast");
+  if (btnPresetBalanced) btnPresetBalanced.classList.toggle("active", mode === "balanced");
+  if (btnPresetHd) btnPresetHd.classList.toggle("active", mode === "hd");
+}
+
+function updateStreamConfigUI(cfg) {
+  if (!cfg || typeof cfg !== "object") return;
+  if (cfg.preset || cfg.mode) {
+    var m = cfg.preset || cfg.mode;
+    if (STREAM_PRESET_DEFAULTS[m]) {
+      updatePresetButtons(m);
+      currentStreamWidth = cfg.width || STREAM_PRESET_DEFAULTS[m].width;
+      currentStreamHeight = cfg.height || STREAM_PRESET_DEFAULTS[m].height;
+    }
+  }
+  if (typeof cfg.width === "number" && isFinite(cfg.width)) currentStreamWidth = cfg.width;
+  if (typeof cfg.height === "number" && isFinite(cfg.height)) currentStreamHeight = cfg.height;
+  if (cfg.quality !== undefined && cfg.quality !== null && isFinite(Number(cfg.quality))) {
+    currentStreamQuality = Math.max(20, Math.min(95, Math.round(Number(cfg.quality))));
+    if (rngStreamQuality) rngStreamQuality.value = String(currentStreamQuality);
+    if (lblStreamQuality) lblStreamQuality.textContent = String(currentStreamQuality);
+  }
+}
+
+function postStreamConfig(payload) {
+  fetch("stream_preset", {
+    method: "POST",
+    headers: { "Content-Type": "text/plain" },
+    body: JSON.stringify(payload)
+  }).then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d && d.ok) {
+        updateStreamConfigUI(d);
+        if (chkAutoRefresh && chkAutoRefresh.checked && !streamFallbackPolling) {
+          formatLiveStreamLabel(currentStreamWidth, currentStreamHeight);
+        }
+      }
+    })
+    .catch(function () {});
+}
+
+function setStreamPreset(mode) {
+  var p = STREAM_PRESET_DEFAULTS[mode];
+  if (!p) return;
+  updateStreamConfigUI({ preset: mode, width: p.width, height: p.height, quality: p.quality });
+  if (chkAutoRefresh && chkAutoRefresh.checked && !streamFallbackPolling) {
+    screenTime.textContent = "Switching to " + p.width + "×" + p.height + "…";
+  }
+  postStreamConfig({ preset: mode });
+}
+
+function setStreamQuality(q) {
+  var val = Math.max(20, Math.min(95, Math.round(Number(q) || 55)));
+  currentStreamQuality = val;
+  if (lblStreamQuality) lblStreamQuality.textContent = String(val);
+  postStreamConfig({ quality: val });
+}
+
+if (btnPresetFast) {
+  btnPresetFast.addEventListener("click", function () {
+    setStreamPreset("fast");
+    btnPresetFast.blur();
+  });
+}
+if (btnPresetBalanced) {
+  btnPresetBalanced.addEventListener("click", function () {
+    setStreamPreset("balanced");
+    btnPresetBalanced.blur();
+  });
+}
+if (btnPresetHd) {
+  btnPresetHd.addEventListener("click", function () {
+    setStreamPreset("hd");
+    btnPresetHd.blur();
+  });
+}
+if (rngStreamQuality) {
+  rngStreamQuality.addEventListener("input", function () {
+    if (lblStreamQuality) lblStreamQuality.textContent = rngStreamQuality.value;
+  });
+  rngStreamQuality.addEventListener("change", function () {
+    setStreamQuality(rngStreamQuality.value);
+    rngStreamQuality.blur();
+  });
+}
+
+function abortBinStream() {
+  if (binStreamAbort) {
+    var ac = binStreamAbort;
+    binStreamAbort = null;
+    try { ac.abort(); } catch (e) {}
+  }
+  canvasPendingFrame = null;
+}
+
+function concatUint8(a, b) {
+  if (!a || a.length === 0) return b;
+  if (!b || b.length === 0) return a;
+  var out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+}
+
+function pumpCanvasDecode() {
+  if (canvasDecodeBusy || !canvasPendingFrame) return;
+  var item = canvasPendingFrame;
+  canvasPendingFrame = null;
+  canvasDecodeBusy = true;
+  var ctx2d = screenCanvas ? screenCanvas.getContext("2d") : null;
+  if (!ctx2d) {
+    canvasDecodeBusy = false;
+    return;
+  }
+  window.createImageBitmap(item.blob).then(function (bmp) {
+    try {
+      var srcW = item.w || bmp.width || 960;
+      var srcH = item.h || bmp.height || 540;
+      var targetW = Math.max(960, srcW);
+      var targetH = Math.round(targetW * 9 / 16);
+      if (screenCanvas.width !== targetW || screenCanvas.height !== targetH) {
+        screenCanvas.width = targetW;
+        screenCanvas.height = targetH;
+      }
+      ctx2d.drawImage(bmp, 0, 0, screenCanvas.width, screenCanvas.height);
+      streamFailCount = 0;
+      lastStreamFrameW = srcW;
+      lastStreamFrameH = srcH;
+      if (!binFirstFrameReceived) {
+        binFirstFrameReceived = true;
+        refreshCaptureStatus();
+      }
+      var now = Date.now();
+      if (!fpsWindowStart) fpsWindowStart = now;
+      fpsWindowCount++;
+      if (now - fpsWindowStart >= 1000) {
+        currentLiveFps = Math.max(1, Math.round(fpsWindowCount * 1000 / (now - fpsWindowStart)));
+        fpsWindowCount = 0;
+        fpsWindowStart = now;
+      }
+      formatLiveStreamLabel(srcW, srcH);
+    } finally {
+      if (bmp && typeof bmp.close === "function") bmp.close();
+      canvasDecodeBusy = false;
+      if (canvasPendingFrame) pumpCanvasDecode();
+    }
+  }, function () {
+    canvasDecodeBusy = false;
+    if (canvasPendingFrame) pumpCanvasDecode();
+  });
+}
+
+function startBinCanvasStream() {
+  abortBinStream();
+  fpsWindowCount = 0;
+  fpsWindowStart = Date.now();
+  currentLiveFps = 0;
+  lastStreamFrameW = 0;
+  lastStreamFrameH = 0;
+  binFirstFrameReceived = false;
+
+  var ctrl = new window.AbortController();
+  binStreamAbort = ctrl;
+
+  if (screenImg) {
+    screenImg.onerror = null;
+    screenImg.onload = null;
+    screenImg.src = "";
+    screenImg.style.display = "none";
+  }
+  if (screenCanvas) screenCanvas.style.display = "block";
+  if (screenSpinner) screenSpinner.style.display = "none";
+  if (screenFrame) screenFrame.classList.add("has-image");
+  hasScreenImage = true;
+
+  var statusTimer = setTimeout(refreshCaptureStatus, 450);
+
+  function handleBinFailure() {
+    clearTimeout(statusTimer);
+    if (binStreamAbort !== ctrl) return;
+    binStreamAbort = null;
+    if (!chkAutoRefresh || !chkAutoRefresh.checked) return;
+    if (document.hidden) return;
+    if (boxScreen.classList.contains("is-collapsed") && !isScreenOnly) return;
+    streamFailCount++;
+    if (streamFailCount === 1) {
+      screenTime.textContent = "Reconnecting live stream…";
+      autoRefreshTimer = setTimeout(startLiveStream, 1500);
+    } else if (!forceImgStreamFallback && streamFailCount === 2) {
+      forceImgStreamFallback = true;
+      screenTime.textContent = "Switching to MJPEG compatibility mode…";
+      autoRefreshTimer = setTimeout(startLiveStream, 500);
+    } else {
+      streamFallbackPolling = true;
+      screenTime.textContent = "Live fallback (polling)";
+      fetchScreenshot();
+    }
+  }
+
+  fetch("stream?format=bin&t=" + Date.now(), {
+    signal: ctrl.signal,
+    cache: "no-store"
+  }).then(function (res) {
+    if (!res.ok || !res.body || typeof res.body.getReader !== "function") {
+      throw new Error("Binary stream HTTP " + res.status);
+    }
+    var reader = res.body.getReader();
+    var buf = new Uint8Array(0);
+
+    function readNext() {
+      return reader.read().then(function (chunkRes) {
+        if (binStreamAbort !== ctrl) {
+          try { reader.cancel(); } catch (e) {}
+          return;
+        }
+        if (chunkRes.done) {
+          handleBinFailure();
+          return;
+        }
+        if (chunkRes.value && chunkRes.value.length > 0) {
+          buf = concatUint8(buf, chunkRes.value);
+          while (buf.length >= 8) {
+            var frameLen = ((buf[0] << 24) | (buf[1] << 16) | (buf[2] << 8) | buf[3]) >>> 0;
+            var fw = (buf[4] << 8) | buf[5];
+            var fh = (buf[6] << 8) | buf[7];
+            if (frameLen === 0 || frameLen > 4194304) {
+              throw new Error("Bad binary frame length");
+            }
+            if (buf.length < 8 + frameLen) break;
+            var jpegSlice = buf.subarray(8, 8 + frameLen);
+            buf = buf.subarray(8 + frameLen);
+            canvasPendingFrame = {
+              blob: new Blob([jpegSlice], { type: "image/jpeg" }),
+              w: fw,
+              h: fh
+            };
+            pumpCanvasDecode();
+          }
+        }
+        return readNext();
+      });
+    }
+
+    return readNext();
+  }).catch(function (err) {
+    if (err && err.name === "AbortError") return;
+    handleBinFailure();
+  });
+}
+
+function startImgMjpegStream() {
+  abortBinStream();
+  if (screenCanvas) screenCanvas.style.display = "none";
+  screenImg.style.display = "block";
+  screenSpinner.style.display = "none";
+  if (screenFrame) screenFrame.classList.add("has-image");
+  hasScreenImage = true;
+
+  var statusTimer = setTimeout(refreshCaptureStatus, 450);
+
+  screenImg.onload = function () {
+    clearTimeout(statusTimer);
+    streamFailCount = 0;
+    var dim = (screenImg.naturalWidth && screenImg.naturalHeight)
+      ? (screenImg.naturalWidth + "×" + screenImg.naturalHeight)
+      : (currentStreamWidth + "×" + currentStreamHeight);
+    screenTime.textContent = getBackendBadgeText() + " · " + dim + " · Q" + currentStreamQuality;
+    if (isScreenOnly) fitScreenFrame();
+  };
+  screenImg.onerror = function () {
+    clearTimeout(statusTimer);
+    if (!chkAutoRefresh || !chkAutoRefresh.checked) return;
+    if (document.hidden) return;
+    if (boxScreen.classList.contains("is-collapsed") && !isScreenOnly) return;
+    streamFailCount++;
+    if (streamFailCount < 2) {
+      screenTime.textContent = "Reconnecting live stream…";
+      autoRefreshTimer = setTimeout(startLiveStream, 1500);
+    } else {
+      streamFallbackPolling = true;
+      screenImg.onerror = null;
+      screenImg.onload = null;
+      screenTime.textContent = "Live fallback (polling)";
+      fetchScreenshot();
+    }
+  };
+  screenImg.src = "stream?t=" + Date.now();
+}
+
+function startLiveStream() {
+  shotRequestId++;
+  if (autoRefreshTimer) {
+    clearTimeout(autoRefreshTimer);
+    autoRefreshTimer = null;
+  }
+  screenCapturing = false;
+  streamFallbackPolling = false;
+  lastLiveLabelText = "";
+  btnRefreshScreen.disabled = false;
+  btnRefreshScreen.textContent = "🔄 Reconnect";
+  setScreenTimeText("Connecting live stream…");
+  if (supportsBinCanvas && !forceImgStreamFallback) {
+    startBinCanvasStream();
+  } else {
+    startImgMjpegStream();
+  }
+  if (isScreenOnly) fitScreenFrame();
+}
+
+function stopLiveStream(keepSnapshot) {
+  shotRequestId++;
+  if (autoRefreshTimer) {
+    clearTimeout(autoRefreshTimer);
+    autoRefreshTimer = null;
+  }
+  abortBinStream();
+  streamFailCount = 0;
+  streamFallbackPolling = false;
+  currentLiveFps = 0;
+  lastStreamFrameW = 0;
+  lastStreamFrameH = 0;
+  lastLiveLabelText = "";
+  btnRefreshScreen.disabled = false;
+  btnRefreshScreen.textContent = "🔄 Capture / Refresh";
+  screenImg.onerror = null;
+  screenImg.onload = null;
+  if (keepSnapshot && hasScreenImage) {
+    fetchScreenshot();
+  } else {
+    hasScreenImage = false;
+    screenImg.src = "";
+    screenImg.style.display = "none";
+    if (screenCanvas) screenCanvas.style.display = "none";
+    if (screenFrame) screenFrame.classList.remove("has-image");
+    if (!keepSnapshot) setScreenTimeText("");
+  }
+}
+
+document.addEventListener("visibilitychange", function () {
+  if (!chkAutoRefresh || !chkAutoRefresh.checked) return;
+  if (document.hidden) {
+    if (autoRefreshTimer) {
+      clearTimeout(autoRefreshTimer);
+      autoRefreshTimer = null;
+    }
+    abortBinStream();
+    screenImg.onerror = null;
+    screenImg.onload = null;
+    screenImg.src = "";
+    setScreenTimeText("Stream paused (tab hidden)");
+  } else if (!boxScreen.classList.contains("is-collapsed") || isScreenOnly) {
+    startLiveStream();
+  }
+});
+
+window.addEventListener("pagehide", function () {
+  if (chkAutoRefresh && chkAutoRefresh.checked) {
+    abortBinStream();
+    screenImg.onerror = null;
+    screenImg.onload = null;
+    screenImg.src = "";
+  }
+});
+
+function finishScreenshotSuccess(w, h) {
+  streamFailCount = 0;
+  hasScreenImage = true;
+  if (screenCanvas) screenCanvas.style.display = "none";
+  screenImg.style.display = "block";
+  if (screenFrame) screenFrame.classList.add("has-image");
+  screenSpinner.style.display = "none";
+  screenCapturing = false;
+  btnRefreshScreen.disabled = false;
+  btnRefreshScreen.textContent = (chkAutoRefresh && chkAutoRefresh.checked) ? "🔄 Reconnect" : "🔄 Capture / Refresh";
+  var d = new Date();
+  var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+  var resLabel = (w && h) ? (w + "×" + h + " ") : "";
+  setScreenTimeText(streamFallbackPolling
+    ? ("Live fallback · " + resLabel + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()))
+    : ("Captured " + resLabel + "at " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds())));
+  if (isScreenOnly) fitScreenFrame();
+
+  if (chkAutoRefresh && chkAutoRefresh.checked && streamFallbackPolling && (!boxScreen.classList.contains("is-collapsed") || isScreenOnly) && !document.hidden) {
+    autoRefreshTimer = setTimeout(fetchScreenshot, 2500);
+  }
+}
+
+function finishScreenshotError() {
+  if (!hasScreenImage) {
+    screenSpinner.textContent = "Failed to capture screen from TV";
+  } else {
+    setScreenTimeText("Refresh failed — retrying");
+  }
+  screenCapturing = false;
+  btnRefreshScreen.disabled = false;
+  btnRefreshScreen.textContent = (chkAutoRefresh && chkAutoRefresh.checked) ? "🔄 Reconnect" : "🔄 Capture / Refresh";
+
+  if (chkAutoRefresh && chkAutoRefresh.checked && streamFallbackPolling && (!boxScreen.classList.contains("is-collapsed") || isScreenOnly) && !document.hidden) {
+    autoRefreshTimer = setTimeout(fetchScreenshot, 4000);
+  }
+}
+
 function fetchScreenshot() {
+  if (chkAutoRefresh && chkAutoRefresh.checked && !streamFallbackPolling) {
+    startLiveStream();
+    return;
+  }
   if (screenCapturing) return;
+  var myShotId = ++shotRequestId;
   screenCapturing = true;
   if (!hasScreenImage) {
-    screenSpinner.textContent = "Capturing screen from TV…";
+    screenSpinner.textContent = "Capturing 1080p screen from TV…";
     screenSpinner.style.display = "block";
   } else {
-    screenTime.textContent = "Updating preview…";
+    setScreenTimeText(streamFallbackPolling ? "Live fallback (polling)" : "Capturing 1080p…");
   }
   btnRefreshScreen.disabled = true;
   btnRefreshScreen.textContent = "⏳ Capturing…";
 
-  var img = new Image();
   var url = "screenshot?t=" + Date.now();
-  img.onload = function () {
-    hasScreenImage = true;
-    screenImg.src = url;
-    screenImg.style.display = "block";
-    if (screenFrame) screenFrame.classList.add("has-image");
-    screenSpinner.style.display = "none";
-    screenCapturing = false;
-    btnRefreshScreen.disabled = false;
-    btnRefreshScreen.textContent = "🔄 Capture / Refresh";
-    var d = new Date();
-    var pad = function (n) { return (n < 10 ? "0" : "") + n; };
-    screenTime.textContent = "Captured at " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
-    if (isScreenOnly) fitScreenFrame();
+  if (typeof window.fetch === "function" && window.URL && typeof URL.createObjectURL === "function") {
+    fetch(url, { cache: "no-store" }).then(function (res) {
+      if (!res || !res.ok) throw new Error("http_" + (res ? res.status : "err"));
+      return res.blob();
+    }).then(function (blob) {
+      if (myShotId !== shotRequestId) return;
+      var blobUrl = URL.createObjectURL(blob);
+      screenImg.onload = function () {
+        screenImg.onload = null;
+        screenImg.onerror = null;
+        if (myShotId !== shotRequestId) {
+          try { URL.revokeObjectURL(blobUrl); } catch (e) {}
+          return;
+        }
+        if (lastShotBlobUrl && lastShotBlobUrl !== blobUrl) {
+          try { URL.revokeObjectURL(lastShotBlobUrl); } catch (e) {}
+        }
+        lastShotBlobUrl = blobUrl;
+        finishScreenshotSuccess(screenImg.naturalWidth, screenImg.naturalHeight);
+      };
+      screenImg.onerror = function () {
+        screenImg.onload = null;
+        screenImg.onerror = null;
+        try { URL.revokeObjectURL(blobUrl); } catch (e) {}
+        if (myShotId !== shotRequestId) return;
+        finishScreenshotError();
+      };
+      screenImg.src = blobUrl;
+    }).catch(function () {
+      if (myShotId !== shotRequestId) return;
+      finishScreenshotError();
+    });
+    return;
+  }
 
-    if (chkAutoRefresh && chkAutoRefresh.checked && (!boxScreen.classList.contains("is-collapsed") || isScreenOnly)) {
-      autoRefreshTimer = setTimeout(fetchScreenshot, 3500);
-    }
+  var img = new Image();
+  img.onload = function () {
+    if (myShotId !== shotRequestId) return;
+    screenImg.onerror = null;
+    screenImg.onload = null;
+    screenImg.src = url;
+    finishScreenshotSuccess(img.naturalWidth, img.naturalHeight);
   };
   img.onerror = function () {
-    if (!hasScreenImage) {
-      screenSpinner.textContent = "Failed to capture screen from TV";
-    } else {
-      screenTime.textContent = "Refresh failed — retrying";
-    }
-    screenCapturing = false;
-    btnRefreshScreen.disabled = false;
-    btnRefreshScreen.textContent = "🔄 Capture / Refresh";
-
-    if (chkAutoRefresh && chkAutoRefresh.checked && (!boxScreen.classList.contains("is-collapsed") || isScreenOnly)) {
-      autoRefreshTimer = setTimeout(fetchScreenshot, 5000);
-    }
+    if (myShotId !== shotRequestId) return;
+    finishScreenshotError();
   };
   img.src = url;
 }
@@ -2996,14 +3727,16 @@ function toggleScreenCollapse(e) {
   var collapsed = boxScreen.classList.toggle("is-collapsed");
   btnToggleScreen.setAttribute("aria-expanded", collapsed ? "false" : "true");
   if (collapsed) {
-    if (autoRefreshTimer) {
+    if (chkAutoRefresh && chkAutoRefresh.checked) {
+      stopLiveStream(false);
+    } else if (autoRefreshTimer) {
       clearTimeout(autoRefreshTimer);
       autoRefreshTimer = null;
     }
   } else {
-    if (!hasScreenImage) {
-      fetchScreenshot();
-    } else if (chkAutoRefresh && chkAutoRefresh.checked && !screenCapturing) {
+    if (chkAutoRefresh && chkAutoRefresh.checked) {
+      startLiveStream();
+    } else if (!hasScreenImage) {
       fetchScreenshot();
     }
   }
@@ -3023,18 +3756,32 @@ if (btnToggleScreen && boxScreen) {
   }
 }
 
-if (chkAutoRefresh) {
-  chkAutoRefresh.onchange = function () {
-    if (chkAutoRefresh.checked) {
-      if (!screenCapturing) fetchScreenshot();
-    } else {
-      if (autoRefreshTimer) clearTimeout(autoRefreshTimer);
-    }
+if (chkHoverOnly) {
+  chkHoverOnly.onchange = function () {
+    chkHoverOnly.blur();
   };
 }
 
+if (chkAutoRefresh) {
+  chkAutoRefresh.onchange = function () {
+    updateStreamQualityVisibility();
+    if (chkAutoRefresh.checked) {
+      startLiveStream();
+    } else {
+      stopLiveStream(true);
+    }
+    chkAutoRefresh.blur();
+  };
+}
+updateStreamQualityVisibility();
+
 btnRefreshScreen.onclick = function () {
-  fetchScreenshot();
+  if (chkAutoRefresh && chkAutoRefresh.checked) {
+    streamFailCount = 0;
+    startLiveStream();
+  } else {
+    fetchScreenshot();
+  }
 };
 
 if (!isTouch) {

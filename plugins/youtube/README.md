@@ -44,6 +44,10 @@ app_launcher -s com.samsung.tv.cobalt-yt -u 5001 USERDATA ' --base_url=https://w
 - **The proxy** runs inside Vetro (where: see *Where the proxy listens*). Every host is a plain tunnel except `www.youtube.com`, whose start page
   gets one `<script>` tag. If the certificate or the script is missing, the proxy only tunnels: YouTube then runs unpatched
   instead of breaking.
+- **The app's own requests to the TV.** While it runs, the app sends plain requests to `http://localhost:8080` (the TV's web
+  server), for example to tell the TV which cast session it is. Through the proxy these would fail, and the phone would then
+  list the TV twice while the app is open (one entry that does nothing). So the proxy passes on those requests, and only
+  those: plain HTTP to `localhost` or `127.0.0.1` on port 8080, nothing else.
 - **The certificate.** The plugin makes a certificate authority of its own and adds it to a *copy* of the YouTube app's content
   folder (`/opt/usr/home/owner/share/vyt`, a short path on purpose: see *The Home tile*). Only the YouTube app started by this plugin trusts it. The TV's trust store is never touched, and
   `ca.key` is readable by root only, and `<DIR>` itself belongs to root: the only folder the apps' user can write in is
@@ -93,10 +97,11 @@ The watch costs almost no root commands while nothing happens:
   the YouTube app's command line says whether it carries the plugin's flags.
 - A new process it cannot read (on Tizen an app usually cannot read another app's processes) that is still there 3 seconds later
   leads to one root check (`pgrep` on the YouTube app's command line), at most one every 6 seconds. Each process is tried once.
-- One root check a minute runs anyway, in case YouTube started in a way the list did not show. None runs while the patched app is
-  open, one right after it closes. A check that fails (at boot, before Vetro's root agent is there) is tried again after 6 seconds.
+- A backstop root check runs anyway, in case YouTube started in a way the list did not show: it starts at one a minute and slows
+  down to one every 10 minutes while nothing happens (staying at one a minute while an unpatched YouTube sits in the background).
+  None runs while the patched app is open, one right after it closes. A check that fails (at boot, before Vetro's root agent is there) is tried again after 6 seconds.
 - If the process list cannot be read at all, it falls back to a root check every 6 seconds.
-- `/api/status` → `watch` shows which way it runs (`processes` or `root`), how many root checks it made, and what found the app.
+- `/api/status` → `watch` shows which way it runs (`aul`, `proc`, or `root`), how many root checks it made, and what found the app. On Tizen 9, `foundInList` stays `0` because Vetro cannot read another app's `/proc/<pid>/cmdline`: the AUL list still triggers the prompt root check, so those catches count under `rootChecks`.
 
 ## The Home tile (optional, off by default)
 
@@ -121,12 +126,13 @@ takes it out again. The rules:
 
 ## Commands it runs, all as root
 
+- Every root command is passed via `base64 -d | sh`; `launch` and `check` also use `base64`, `grep`, `awk`, `tr`, and `stat` to inspect `/proc/<pid>/cmdline` tokens and process start times on Tizen 6 and 9, and `usleep` (200 ms poll) while waiting for an existing YouTube instance to exit.
 - Open: `openssl` (make or renew the authority and the youtube.com certificate), `cp -R` of the YouTube app's content folder
-  (about 3 MB), `app_launcher -t` and `app_launcher -s` for `com.samsung.tv.cobalt-yt`.
+  (about 3 MB), `app_launcher -t` (and `-k` if it does not exit) and `app_launcher -s` for `com.samsung.tv.cobalt-yt`.
 - Close: `app_launcher -t com.samsung.tv.cobalt-yt`.
 - The Home tile switch: `sqlite3` on that database (read the one row, compare-and-swap update), then `chown` of the database back to its owner.
 - Remove certificate and files: puts the row back, closes YouTube and runs `rm -rf <DIR>`.
-- With **Samsung's YouTube button opens this** on, also without a button: the watch's `pgrep` check (see *After a boot*) and,
+- With **Samsung's YouTube button opens this** on, also without a button: the watch's `pgrep` and `vconftool` check (see *After a boot*) and,
   once a minute, a read of the row.
 
 Switching the plugin off stops the proxy but does not close a YouTube that is already open: connections already made keep
