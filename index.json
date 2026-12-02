@@ -62,16 +62,16 @@
     {
       "id": "keyboard",
       "name": "Keyboard & Remote",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "author": "abdoghanem2011",
-      "description": "Text input, live MJPEG/1080p screen preview, and full TV remote. Connects browser to TV port 8002 (WSS); streams via 127.0.0.1.",
+      "description": "Text input, live hardware/Wayland screen preview, and full TV remote. Connects browser to TV port 8002 (WSS); streams via 127.0.0.1.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/keyboard-1.1.0.vplugin",
-      "sha256": "7146f1297f23e0ab56ef9d158c4a73051fa9f0dfdd899640c179fa39f5ceb8c5",
-      "size": 195944,
-      "signature": "eQ8hTli1Bu12hOhdzy7DG/jPquWxD1uUdljlTBaeD6gT5lkMjFrSeonMWHmYH5Q7bzhm15egdoqgd2wkZE4KspiM6Rz6N3dEc35iNKIbyzJ+U97wwMx374V46c9R7UALFcxn7CxpZC4lpPkdjJBSnIKhCnONrJRoXWDbHo0/+NALucxV5G4Y1PJRRgJGJZN049/XO2m7SMjgKyzpDFLNOYG2LjQxG8A4pKewXoiGy2P3v0IwJIF8yptSzv6hLNNA/HuP1/CGhIYWsPcqApvC4TZVcHaXBgZaf8mlfkG67oUSYxnoC+qiiOXUICPDGrmypQk/SzQS9C5nHPOhNVqS83hNa23A1S/0Et3pgFILM6KMD2EsBkk/Y4HMlFRw7v65ZC0Z6hSiQgAMsaqWJNCdijd2z2dz9ikozEv22lGJ2Qs+3+Y7RFPYSP9FZdjOExzaqxoRROkbmJws7qN42+nN4wFesIisbwCbPVEByoZoOlKA2j4nHlW5aYB5sLq5sb0N"
+      "url": "dist/keyboard-1.2.0.vplugin",
+      "sha256": "9397417506846cd19051f0517f5e7fc57a2a9c96768d356520c20249344731f5",
+      "size": 348673,
+      "signature": "a6m7ROZlFioAqsgyA9ExzHmYK7wSD//L5UtuT+7MUVkQ/8d4o5t/jLz+F32ZhJprCP3qiJohqRmpCaA5OP+nt4+fQptOJacRBZFP81R7S46+tkDJ7SIXY3G+y9+x7MyMLmZnyUQ3C18cLsdTcKOy9bHXEKpGCFDK7TMRRnhv65R6Fqlc+AOkYjLSbplvkaA9QLiK4YLWUUDV4hZXzVUBmdzNNLqGpc12wvDBVFkS/63KtPSQfG+AVE+JpVygQToj5i4eD+xfuCiLt4Euv15MZQfARbF2o72Qv99Hq/rmfcPhkSg0hY28dPw7CbELcBhkppndDsA9YRoy6v81zN21joDvIgMURO+5/+QgW+4TxzhEF2c1rLZg/NswcVH0PgPF/pTjNrAsV6GlssTD5CqFouGeWNdK7jnOTxYtOPPHxvbxLIzoNAtTN2xJije+1e0KIQdYLhQ+d/eirPUpec3R3IK1CsetZ6LdlC+4ej0/xKPa9esUEbnwc1aeDAX6K4/x"
     },
     {
       "id": "notification-center",
