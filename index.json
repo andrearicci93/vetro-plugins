@@ -57,29 +57,40 @@
     {
       "id": "home-assistant",
       "name": "Home Assistant",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": "andrearicci93",
       "description": "A Home Assistant card in Vetro's Control center for lights, switches, scenes and scripts. Talks only to the Home Assistant address you set (REST API).",
       "permissions": [],
-      "url": "dist/home-assistant-0.1.0.vplugin",
-      "sha256": "b6cc8eae731a3d2df052ec6c567986f98736e547962125de3a088111fb6fc3d0",
-      "size": 38242,
+      "url": "dist/home-assistant-0.1.1.vplugin",
+      "sha256": "0adb4e742b09d1e52de8c8a29a4f0fa47980bca0bab172a84710881f7ac5f08c",
+      "size": 38602,
       "controlCenter": {
         "label": "Home Assistant"
       }
     },
     {
-      "id": "nordvpn",
-      "name": "NordVPN",
-      "version": "1.0.0",
-      "author": "piecifra",
-      "description": "NordVPN (NordLynx/WireGuard) on the TV: country, kill switch, reconnect. Talks to api.nordvpn.com, NordVPN servers and GitHub (its binary).",
+      "id": "keyboard",
+      "name": "Keyboard & Remote",
+      "version": "1.1.0",
+      "author": "abdoghanem2011",
+      "description": "Text input, live MJPEG/1080p screen preview, and full TV remote. Connects browser to TV port 8002 (WSS); streams via 127.0.0.1.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/nordvpn-1.0.0.vplugin",
-      "sha256": "71ebdbc70c9070e0c4c658f43492151903c52f96d927a02b629b6c15654797aa",
-      "size": 62170
+      "url": "dist/keyboard-1.1.0.vplugin",
+      "sha256": "7146f1297f23e0ab56ef9d158c4a73051fa9f0dfdd899640c179fa39f5ceb8c5",
+      "size": 195944
+    },
+    {
+      "id": "notification-center",
+      "name": "Notification Center",
+      "version": "0.3.1",
+      "author": "mclaudiopt",
+      "description": "Show LAN notifications as native TV banners via a companion app. Talks to Vetro on 127.0.0.1:8099 and fetches a sender's image/wallpaper URL only if sent.",
+      "permissions": [],
+      "url": "dist/notification-center-0.3.1.vplugin",
+      "sha256": "4cce53854f29c856523c39c4309f2dbd80c6f5b62fdf8c01a9aa61676d47ee11",
+      "size": 333147
     },
     {
       "id": "prometheus",
@@ -108,13 +119,16 @@
     {
       "id": "sonos-controller",
       "name": "Sonos controller",
-      "version": "0.2.4",
+      "version": "0.3.1",
       "author": "genesai",
-      "description": "Remote volume and mute keys control a Sonos room via Vetro's MQTT rules. Uses Sonos on your LAN (port 1400, SSDP) and reads Vetro's settings. No cloud.",
+      "description": "Remote volume and mute keys control Sonos via Vetro's MQTT rules, plus a Control center card for rooms. LAN only (port 1400, SSDP); reads Vetro's settings.",
       "permissions": [],
-      "url": "dist/sonos-controller-0.2.4.vplugin",
-      "sha256": "b37f0c3d90815ad992ae17af6ca600cfd8486a6b6cdc27058f1bf115bb5121d4",
-      "size": 104417
+      "url": "dist/sonos-controller-0.3.1.vplugin",
+      "sha256": "b7c5e5f95b255630b17d17d768e9e3e2b94ce0246ba7316879d5686900c127b8",
+      "size": 170156,
+      "controlCenter": {
+        "label": "Sonos"
+      }
     },
     {
       "id": "ssh-server",
@@ -156,17 +170,43 @@
       "size": 2885
     },
     {
+      "id": "usb-ethernet",
+      "name": "USB Ethernet",
+      "version": "1.1.0",
+      "author": "andrearicci93",
+      "description": "Gives a USB Ethernet adapter (Realtek RTL8152/8153/8156 and branded ones) a driver and makes it the TV's wired connection after each restart. No network use.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/usb-ethernet-1.1.0.vplugin",
+      "sha256": "7563007c1d3a21a4579a73639f0776864d6f9affce3fcb2a81ff48634a91045c",
+      "size": 37774
+    },
+    {
+      "id": "vpn",
+      "name": "VPN",
+      "version": "1.1.1",
+      "author": "piecifra",
+      "description": "WireGuard VPN on the TV: NordVPN, or your own configs from any provider or server. Kill switch, split tunnel. Talks to api.nordvpn.com, your VPN and GitHub.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/vpn-1.1.1.vplugin",
+      "sha256": "e185e7c62f2b628fa2366de2b2e5b7307b78a4fb0d569824f6c77b4c0241ae5f",
+      "size": 141552
+    },
+    {
       "id": "youtube",
       "name": "Ad-free YouTube",
-      "version": "0.4.1",
+      "version": "0.4.3",
       "author": "andrearicci93",
       "description": "Samsung's own YouTube with ads blocked, Shorts hidden and sponsors skipped (TizenTube). Local proxy; fetches one pinned script from cdn.jsdelivr.net.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/youtube-0.4.1.vplugin",
-      "sha256": "ccbf4fb3bfb4f025682b197db734d6f7a8965ec4bb71d7a743ed1564f1018389",
-      "size": 92998,
+      "url": "dist/youtube-0.4.3.vplugin",
+      "sha256": "00ad9b1618693d7e1e673681204abda484ef9c32e9e67abd3cffdcd272aba67a",
+      "size": 118630,
       "intercepts": [
         {
           "appId": "com.samsung.tv.cobalt-yt",
