@@ -98,11 +98,20 @@ test('Open path starts the app with the chosen proxy address',()=>{
 const watchLib=require('../plugins/youtube/watch.js');
 function cobaltLine(flags){return [watchLib.COBALT_BIN,'__AUL_STARTTIME__','x',Buffer.from(flags).toString('base64')].join('\0');}
 // A fake /proc: procs maps pid -> cmdline text, or 'denied' (another app's process), or 'gone' (exits while being read).
-function fakeProc(procs){
+// opts.unix (string or () => string) serves /proc/net/unix; when omitted, /proc/net/unix throws ENOENT without counting towards fsMock.reads.
+function fakeProc(procs,opts){
+ opts=opts||{};
  const err=code=>Object.assign(new Error(code),{code});
- const fsMock={reads:0,
-  readdirSync:()=>Object.keys(procs).concat(['self','stat']),
-  readFileSync:f=>{fsMock.reads++;const v=procs[f.split('/')[2]];if(v==='denied')throw err('EACCES');if(v===undefined||v==='gone')throw err('ENOENT');return v;}};
+ const fsMock={reads:0,unixReads:0,procLists:0,
+  readdirSync:()=>{fsMock.procLists++;return Object.keys(procs).concat(['self','stat']);},
+  readFileSync:f=>{
+   if(/\/net\/unix$/.test(f)){
+    fsMock.unixReads++;
+    if(opts.unix==null)throw err('ENOENT');
+    return typeof opts.unix==='function'?opts.unix():opts.unix;
+   }
+   fsMock.reads++;const v=procs[f.split('/')[2]];if(v==='denied')throw err('EACCES');if(v===undefined||v==='gone')throw err('ENOENT');return v;
+  }};
  return fsMock;
 }
 test('watch: the app\'s command line says whether it carries our flags',()=>{
@@ -155,16 +164,36 @@ function simulate(procs,minutes,events,opts){
  }
  return {checks,relaunches,w};
 }
-test('watch timing: idle TV, 10 minutes, about one root check a minute',()=>{
+test('watch timing: idle TV, backstop backs off exponentially and caps at BACKSTOP_MAX_MS',()=>{
  const procs={'1':'/sbin/init','2':'denied','3':'denied'};
  const r=simulate(procs,10,{
   // the root agent's own commands: unreadable, gone before the next scan
   9000:()=>{procs['700']='denied';},12000:()=>{delete procs['700'];},
   30000:()=>{procs['701']='/bin/sh';},33000:()=>{delete procs['701'];}
  });
- assert.equal(r.checks[0],0);                        // at start
- assert.equal(r.checks.length,10);                   // 0, 60, 120 ... 540 s
- assert.ok(r.checks.every((t,i)=>t===i*60000),String(r.checks));
+ assert.deepEqual(r.checks,[0,60000,180000,420000]); // 0, +1m, +2m, +4m
+ const r30=simulate({'1':'/sbin/init'},30);
+ assert.deepEqual(r30.checks,[0,60000,180000,420000,900000,1500000]); // capped at +10m (600000ms)
+ // A persistent new process or closing patched YouTube resets backstop interval to BACKSTOP_MS
+ const resetProcs={'1':'/sbin/init'};
+ const rReset=simulate(resetProcs,8,{
+  240000:()=>{resetProcs['801']='denied';}
+ });
+ assert.deepEqual(rReset.checks,[0,60000,180000,243000,303000,423000]);
+});
+test('watch timing: pending() keeps backstop at BACKSTOP_MS while unpatched YouTube is in background',()=>{
+ const w=new watchLib.Watcher({fs:fakeProc({'1':'/sbin/init'})}),checks=[];
+ for(let t=0;t<5*60000;t+=watchLib.SCAN_MS){
+  const a=w.step(t,false,true);
+  if(a.check){checks.push(t);w.pending();}
+ }
+ assert.deepEqual(checks,[0,60000,120000,180000,240000]);
+ const w2=new watchLib.Watcher({fs:fakeProc({'1':'/sbin/init'})}),checks2=[];
+ for(let t=0;t<=10*60000;t+=watchLib.SCAN_MS){
+  const a=w2.step(t,false,true);
+  if(a.check){checks2.push(t);if(t===180000)w2.pending();}
+ }
+ assert.deepEqual(checks2,[0,60000,180000,240000,360000,600000]);
 });
 test('watch timing: a process that is not ours and stays gets one prompt check',()=>{
  const procs={'1':'/sbin/init'};
@@ -187,6 +216,209 @@ test('watch timing: none while the patched app is open, one when it closes; blin
  assert.deepEqual(r.checks,[0,150000]);
  const b=simulate({},10,null,{fs:{readdirSync:()=>{throw Object.assign(new Error('EACCES'),{code:'EACCES'});}}});
  assert.equal(b.w.blind,true);assert.equal(b.checks.length,100);
+});
+
+function unixTable(entries){
+ const lines=['Num       RefCount Protocol Flags    Type St Inode Path'];
+ entries.forEach((p,i)=>lines.push('0000000'+i+': 00000002 00000000 00010000 0001 01 '+(1000+i)+' '+p));
+ return lines.join('\n')+'\n';
+}
+test('watch: parseAulPids extracts unique AUL app PIDs and ignores daemons/rpcport/spoofed prefixes',()=>{
+ const sample=unixTable([
+  '/run/aul/apps/5001/11474/.app-sock',
+  '/run/aul/apps/5001/11474/.app-sock',
+  '/var/run/aul/apps/5001/31913/.app-sock',
+  '/run/aul/daemons/5001/.launchpad-type1-0',
+  '/run/aul/rpcport/.5001@deadbeef',
+  '/tmp/run/aul/apps/5001/999/.app-sock',
+  '/run/aul/apps/5001/888/.app-sock-extra'
+ ]);
+ assert.deepEqual(watchLib.parseAulPids(sample),['11474','31913']);
+});
+test('watch: AUL socket mode skips non-AUL /proc PIDs with 0 cmdline reads and 0 readdirSync calls',()=>{
+ const procs={'1':'/sbin/init','11474':'denied'};
+ let unix=unixTable(['/run/aul/apps/5001/11474/.app-sock']);
+ const fsMock=fakeProc(procs,{unix:()=>unix});
+ const g=new watchLib.Gate({fs:fsMock});
+ assert.deepEqual(g.scan(),{verdict:null,check:false});
+ for(let i=0;i<150;i++){
+  procs[String(20000+i)]=i%2===0?'denied':'/bin/sh\0-c\0sqlite3';
+  assert.deepEqual(g.scan(),{verdict:null,check:false});
+ }
+ assert.equal(fsMock.reads,0);
+ assert.equal(fsMock.procLists,0);
+});
+test('watch: AUL socket mode detects new unreadable and readable Cobalt apps and respects quiet=true',()=>{
+ const procs={'11474':'denied'};
+ const aul=['/run/aul/apps/5001/11474/.app-sock'];
+ const fsMock=fakeProc(procs,{unix:()=>unixTable(aul)});
+ const g=new watchLib.Gate({fs:fsMock});
+ assert.deepEqual(g.scan(),{verdict:null,check:false});
+ procs['18000']='denied';aul.push('/run/aul/apps/5001/18000/.app-sock');
+ assert.deepEqual(g.scan(true),{verdict:null,check:false});
+ assert.equal(fsMock.reads,0);
+ assert.deepEqual(g.scan(false),{verdict:null,check:false});
+ assert.equal(fsMock.reads,0);
+ procs['18870']='denied';aul.push('/run/aul/apps/5001/18870/.app-sock');
+ assert.deepEqual(g.scan(false),{verdict:null,check:false});
+ assert.equal(fsMock.reads,1);
+ assert.deepEqual(g.scan(false),{verdict:null,check:true});
+ assert.equal(fsMock.reads,1);
+ assert.deepEqual(g.scan(false),{verdict:null,check:false});
+ assert.equal(fsMock.reads,1);
+ procs['18900']=cobaltLine(' --base_url=https://www.youtube.com/tv --dial_name=YouTube');
+ aul.push('/run/aul/apps/5001/18900/.app-sock');
+ assert.deepEqual(g.scan(false),{verdict:'relaunch',check:false});
+ assert.equal(fsMock.reads,2);
+});
+test('watch: missing or empty /proc/net/unix caches fallback and reset() re-enables probing',()=>{
+ const procs={'1':'/sbin/init','200':'denied'};
+ const fsMock=fakeProc(procs);
+ const g=new watchLib.Gate({fs:fsMock});
+ g.scan();g.scan();g.scan();
+ assert.equal(fsMock.unixReads,1);
+ assert.equal(fsMock.procLists,3);
+ g.reset();g.scan();
+ assert.equal(fsMock.unixReads,2);
+ const fsEmpty=fakeProc(procs,{unix:unixTable(['/run/user/5001/tv-viewer-compositor'])});
+ const g2=new watchLib.Gate({fs:fsEmpty});
+ g2.scan();g2.scan();g2.scan();
+ assert.equal(fsEmpty.unixReads,1);
+ assert.equal(fsEmpty.procLists,3);
+ g2.reset();g2.scan();
+ assert.equal(fsEmpty.unixReads,2);
+});
+test('watch: switching from AUL mode to /proc fallback baselines existing PIDs without burst probing',()=>{
+ const procs={'1':'/sbin/init','200':'denied','11474':'denied'};
+ let unix=unixTable(['/run/aul/apps/5001/11474/.app-sock']);
+ const fsMock=fakeProc(procs,{unix:()=>unix});
+ const g=new watchLib.Gate({fs:fsMock});
+ assert.deepEqual(g.scan(),{verdict:null,check:false});
+ assert.equal(fsMock.reads,0);
+ unix=unixTable([]);
+ assert.deepEqual(g.scan(),{verdict:null,check:false});
+ assert.equal(fsMock.reads,0);
+ assert.equal(fsMock.procLists,1);
+});
+test('watch: /api/status reports watch.mode as aul, proc, or root',async t=>{
+ const fsNode=require('fs'),scriptLib=require('../plugins/youtube/userscript.js'),youtubePlugin=require('../plugins/youtube/index.js');
+ const port=40000+Math.floor(Math.random()*20000);
+ const origRead=fsNode.readFileSync,origStat=fsNode.statSync,origReaddir=fsNode.readdirSync,OrigUserScript=scriptLib.UserScript,origSetInterval=global.setInterval;
+ let unixMode='aul',procDenied=false;
+ fsNode.readFileSync=function(p,enc){
+  const np=String(p).replace(/\\/g,'/');
+  if(np==='/proc/net/unix'){
+   if(unixMode==='aul')return unixTable(['/run/aul/apps/5001/11474/.app-sock']);
+   const e=new Error('ENOENT');e.code='ENOENT';throw e;
+  }
+  if(np.startsWith(setup.DIR))return enc==='utf8'?'CERT':'KEY';
+  return origRead.apply(fsNode,arguments);
+ };
+ fsNode.statSync=function(p){
+  const np=String(p).replace(/\\/g,'/');
+  if(np.startsWith(setup.CONTENT))return {isDirectory:()=>true};
+  if(np.startsWith(setup.DIR))return {mtime:new Date(0),size:100};
+  return origStat.apply(fsNode,arguments);
+ };
+ fsNode.readdirSync=function(p){
+  if(String(p).replace(/\\/g,'/')==='/proc'){
+   if(procDenied){const e=new Error('EACCES');e.code='EACCES';throw e;}
+   return ['1','11474'];
+  }
+  return origReaddir.apply(fsNode,arguments);
+ };
+ scriptLib.UserScript=function(){
+  this.load=()=>({body:Buffer.from('/*tt*/'),version:'1.15.2'});
+  this.ensure=cb=>cb(null,this.load());
+  this.forget=()=>{};
+ };
+ const intervals=[];
+ const inst=youtubePlugin({config:{get:()=>({port,tile:true,proxy:'lan'}),set:()=>{}},execute:()=>Promise.resolve({stdout:'--base_url=https://www.youtube.com/tv --dial_name=YouTube --use_eden --start_frag=#start\n'})});
+ t.after(async()=>{
+  global.setInterval=origSetInterval;fsNode.readFileSync=origRead;fsNode.statSync=origStat;fsNode.readdirSync=origReaddir;scriptLib.UserScript=OrigUserScript;
+  await inst.stop();
+ });
+ global.setInterval=function(fn,ms){intervals.push({fn,ms});return {unref(){}};};
+ inst.start();
+ global.setInterval=origSetInterval;
+ const getStatus=()=>{let body='';const res={writeHead(){},end(s){body=s;}};assert.equal(inst.route({method:'GET'},res,'status'),true);return JSON.parse(body);};
+ for(let i=0;i<30&&getStatus().proxy!=='up';i++)await new Promise(r=>setTimeout(r,10));
+ assert.equal(getStatus().proxy,'up');
+ assert.equal(getStatus().watch.mode,'processes');
+ const watchEntry=intervals.find(x=>x.ms===watchLib.SCAN_MS);
+ assert.ok(watchEntry,'watch interval registered');
+ watchEntry.fn();
+ assert.equal(getStatus().watch.mode,'aul');
+ await new Promise(r=>setTimeout(r,10));
+ unixMode='enoent';
+ watchEntry.fn();
+ assert.equal(getStatus().watch.mode,'proc');
+ await new Promise(r=>setTimeout(r,10));
+ procDenied=true;
+ watchEntry.fn();
+ assert.equal(getStatus().watch.mode,'root');
+});
+test('watch: bg check output resets backstop backoff and backstop relaunch logs updated wording',async t=>{
+ const fsNode=require('fs'),scriptLib=require('../plugins/youtube/userscript.js'),youtubePlugin=require('../plugins/youtube/index.js');
+ const port=40000+Math.floor(Math.random()*20000);
+ const origRead=fsNode.readFileSync,origStat=fsNode.statSync,origReaddir=fsNode.readdirSync,OrigUserScript=scriptLib.UserScript,origSetInterval=global.setInterval,origNow=Date.now;
+ fsNode.readFileSync=function(p,enc){
+  const np=String(p).replace(/\\/g,'/');
+  if(np==='/proc/net/unix')return unixTable(['/run/aul/apps/5001/11474/.app-sock']);
+  if(np.startsWith(setup.DIR))return enc==='utf8'?'CERT':'KEY';
+  return origRead.apply(fsNode,arguments);
+ };
+ fsNode.statSync=function(p){
+  const np=String(p).replace(/\\/g,'/');
+  if(np.startsWith(setup.CONTENT))return {isDirectory:()=>true};
+  if(np.startsWith(setup.DIR))return {mtime:new Date(0),size:100};
+  return origStat.apply(fsNode,arguments);
+ };
+ fsNode.readdirSync=function(p){
+  if(String(p).replace(/\\/g,'/')==='/proc')return ['1','11474'];
+  return origReaddir.apply(fsNode,arguments);
+ };
+ scriptLib.UserScript=function(){
+  this.load=()=>({body:Buffer.from('/*tt*/'),version:'1.15.2'});
+  this.ensure=cb=>cb(null,this.load());
+  this.forget=()=>{};
+ };
+ const intervals=[],checkCmd=setup.wrap(setup.checkScript());
+ let now=1000000,checkOut='bg\n';
+ const inst=youtubePlugin({
+  config:{get:()=>({port,tile:true,proxy:'lan'}),set:()=>{}},
+  execute:cmd=>Promise.resolve({stdout:cmd===checkCmd?checkOut:''})
+ });
+ t.after(async()=>{
+  Date.now=origNow;global.setInterval=origSetInterval;fsNode.readFileSync=origRead;fsNode.statSync=origStat;fsNode.readdirSync=origReaddir;scriptLib.UserScript=OrigUserScript;
+  await inst.stop();
+ });
+ Date.now=()=>now;
+ global.setInterval=function(fn,ms){intervals.push({fn,ms});return {unref(){}};};
+ inst.start();
+ global.setInterval=origSetInterval;
+ const getJson=ep=>{let body='';const res={writeHead(){},end(s){body=s;}};assert.equal(inst.route({method:'GET'},res,ep),true);return JSON.parse(body);};
+ for(let i=0;i<30&&getJson('status').proxy!=='up';i++)await new Promise(r=>setTimeout(r,10));
+ assert.equal(getJson('status').proxy,'up');
+ const watchEntry=intervals.find(x=>x.ms===watchLib.SCAN_MS);
+ assert.ok(watchEntry,'watch interval registered');
+ const runWatch=async()=>{watchEntry.fn();await new Promise(r=>setTimeout(r,10));};
+ await runWatch();
+ assert.equal(getJson('status').watch.rootChecks,1);
+ now+=60000;await runWatch();
+ assert.equal(getJson('status').watch.rootChecks,2);
+ now+=60000;await runWatch();
+ assert.equal(getJson('status').watch.rootChecks,3);
+ checkOut='';now+=60000;await runWatch();
+ assert.equal(getJson('status').watch.rootChecks,4);
+ now+=60000;await runWatch();
+ assert.equal(getJson('status').watch.rootChecks,4);
+ checkOut='relaunch\n';now+=60000;await runWatch();
+ const s=getJson('status'),logs=getJson('log').log;
+ assert.equal(s.watch.rootChecks,5);
+ assert.equal(s.watch.foundByBackstop,1);
+ assert.ok(logs.some(l=>l.includes('found by the backstop check')),String(logs));
+ assert.ok(logs.every(l=>!l.includes('once-a-minute')),String(logs));
 });
 
 test('inject: isTvPage, unquoted/quoted CSP meta removal, case-insensitive last </body>, and no-store headers',()=>{

@@ -245,7 +245,7 @@ module.exports = function (ctx) {
     // Samsung's YouTube started by the remote key, the Home tile or voice, without our flags (the TV's entry for it is missing after
     // a boot, or Samsung rewrote it): close it and start it again through the proxy. At most 3 times in 2 minutes.
     // The root check (setup.checkScript) only runs when the process list shows something new that Vetro cannot read itself
-    // (watch.js), once a minute as a backstop, or every CHECK_MS when the process list cannot be read at all.
+    // (watch.js), on a backstop schedule (1 min, backing off to 10 min while idle), or every CHECK_MS when the process list cannot be read at all.
     var watcher = new watchLib.Watcher(), watchBusy = false, relaunches = [], lastWhy = '', lastOut = null;
     var wst = { checks: 0, seen: 0, backstop: 0 };
     function relaunch(how) {
@@ -273,9 +273,14 @@ module.exports = function (ctx) {
         watchBusy = true; wst.checks++;
         exec(setup.checkScript(), 10000).then(function (r) {
             var out = String((r && r.stdout) || '');
-            if (!/^relaunch$/m.test(out)) { if (out !== lastOut) log('watch: ' + (out.trim() || 'YouTube not running')); lastOut = out; return null; }
+            if (!/^relaunch$/m.test(out)) {
+                if (/^bg$/m.test(out)) watcher.pending();
+                if (out !== lastOut) log('watch: ' + (out.trim() || 'YouTube not running'));
+                lastOut = out;
+                return null;
+            }
             if (backstop) wst.backstop++;
-            return relaunch(backstop ? 'found by the once-a-minute check' : 'found by the root check');
+            return relaunch(backstop ? 'found by the backstop check' : 'found by the root check');
         }).then(function () { watchBusy = false; }, function (e) { watchBusy = false; watcher.failed(); log('watch: ' + e.message); });
     }
 
@@ -315,7 +320,7 @@ module.exports = function (ctx) {
         return { setup: st.setup, error: st.error, script: have ? 'ready' : st.script, scriptVersion: scriptLib.VERSION, scriptError: st.scriptError,
             proxy: proxy.listening() ? 'up' : 'down', proxyAddress: proxyHost() + ':' + PORT, proxyMode: MODE, proxyError: st.proxyError, pages: st.pages, lastPage: st.lastPage,
             tileOn: tileOn, tileState: st.tileState, tileNote: st.tileNote, tunnels: s.tunnels, opened: s.opened, live: s.live, accepted: s.accepted, refused: s.refused, foreign: s.foreign,
-            watch: { mode: watcher.blind ? 'root' : 'processes', rootChecks: wst.checks, foundInList: wst.seen, foundByBackstop: wst.backstop } };
+            watch: { mode: watcher.blind ? 'root' : (watcher.gate.source || 'processes'), rootChecks: wst.checks, foundInList: wst.seen, foundByBackstop: wst.backstop } };
     }
 
     return {

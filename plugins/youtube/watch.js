@@ -1,12 +1,12 @@
 'use strict';
 // Notices, without a root command, when Samsung's YouTube may have been started without our flags. Plain ES5.
 //
-// Vetro's process can list /proc but, on Tizen, usually cannot read the files of another app's processes (no Smack rule from one
-// app to another). So the gate watches for new processes: one it can read is looked at directly (the Cobalt app's command line
-// says whether it carries our flags); one it cannot read is "something that is not ours started", and only if it is still there
-// at the next scan (so the root agent's own short-lived commands never count) it asks for one root check. Each process is tried
-// once in its life, which keeps the TV's Smack log to one line per such process. The once-a-minute check in index.js covers
-// anything this misses.
+// Vetro's process can list /proc but, on Tizen, cannot read /proc/<pid>/cmdline of other apps or root commands without logging
+// a kernel SMACK denial. Every Tizen AUL app binds /run/aul/apps/<uid>/<pid>/.app-sock, which appears in /proc/net/unix
+// (world-readable SMACK `_`), while short-lived root-agent commands and system daemons do not. So the gate reads /proc/net/unix
+// when available (falling back to /proc if unavailable or empty) and only inspects new AUL app PIDs: readable Cobalt lines
+// are classified directly, while unreadable ones that persist past one scan ask for a root check. Backstop root checks back off
+// exponentially in idle up to BACKSTOP_MAX_MS.
 
 var fs = require('fs');
 
@@ -40,26 +40,58 @@ function classify(cmdline) {
     return text.indexOf('share/vyt') >= 0 ? 'ok' : 'relaunch';
 }
 
+var AUL_SOCK_RE = /\/(?:var\/)?run\/aul\/apps\/\d+\/(\d+)\/\.app-sock(?=$|\s)/g;
+
+function parseAulPids(text) {
+    var seen = {}, list = [], m;
+    AUL_SOCK_RE.lastIndex = 0;
+    while ((m = AUL_SOCK_RE.exec(text)) !== null) {
+        if (m.index > 0 && text.charCodeAt(m.index - 1) > 32) continue;
+        var pid = m[1];
+        if (!seen[pid]) { seen[pid] = true; list.push(pid); }
+    }
+    return list;
+}
+
 // opts: { proc: '/proc', fs: (for tests) }
 function Gate(opts) {
     opts = opts || {};
     this.proc = opts.proc || '/proc';
     this.fs = opts.fs || fs;
     this.seen = null;            // pid -> 'base' (there before, never tried) | 'read' | 'new' (unreadable, seen once) | 'done'
+    this.source = null;          // 'aul' | 'proc' | null
+    this.aulDisabled = false;
 }
 
 // Forget what was seen: the next scan only takes note of what is running.
-Gate.prototype.reset = function () { this.seen = null; };
+Gate.prototype.reset = function () { this.seen = null; this.source = null; this.aulDisabled = false; };
+
+// Reads active AUL application PIDs from /proc/net/unix (SMACK floor `_`) without triggering SMACK denials on /proc/<pid>.
+Gate.prototype.readAulPids = function () {
+    if (this.aulDisabled || typeof this.fs.readFileSync !== 'function') return null;
+    var text;
+    try { text = this.fs.readFileSync(this.proc + '/net/unix', 'utf8'); }
+    catch (e) { this.aulDisabled = true; return null; }
+    var list = parseAulPids(String(text || ''));
+    if (!list.length) { this.aulDisabled = true; return null; }
+    return list;
+};
 
 // quiet: true while the patched app is running (the proxy has connections): new processes are noted, not tried.
 // Returns { blind: true } when /proc cannot be listed, else { verdict: 'relaunch' | 'ok' | null, check: boolean }.
 Gate.prototype.scan = function (quiet) {
-    var names;
-    try { names = this.fs.readdirSync(this.proc); } catch (e) { return { blind: true, error: e.message }; }
-    var first = !this.seen, old = this.seen || {}, now = {}, verdict = null, check = false;
+    var aul = this.readAulPids(), names, source;
+    if (aul) {
+        names = aul;
+        source = 'aul';
+    } else {
+        try { names = this.fs.readdirSync(this.proc); } catch (e) { return { blind: true, error: e.message }; }
+        source = 'proc';
+    }
+    var first = !this.seen || this.source !== source, old = first ? {} : this.seen, now = {}, verdict = null, check = false;
     for (var i = 0; i < names.length; i++) {
         var pid = names[i];
-        if (!/^\d+$/.test(pid)) continue;
+        if (source === 'proc' && !/^\d+$/.test(pid)) continue;
         var was = old[pid];
         if (was === 'new') { now[pid] = 'done'; check = true; continue; }
         if (was) { now[pid] = was; continue; }
@@ -76,13 +108,15 @@ Gate.prototype.scan = function (quiet) {
         if (v === 'relaunch' || (v === 'ok' && !verdict)) verdict = v;
     }
     this.seen = now;
+    this.source = source;
     return { verdict: verdict, check: check };
 };
 
 // When to look, without the side effects: index.js calls step() every SCAN_MS and runs what it answers.
 // A root check is asked for at most every CHECK_MS when something new started (or a check failed, or the patched app just
-// closed), and every BACKSTOP_MS anyway, except while the patched app is open. Blind (no /proc): every CHECK_MS, as before.
-var SCAN_MS = 3000, CHECK_MS = 6000, BACKSTOP_MS = 60 * 1000;
+// closed), and every backstop interval anyway (backing off from BACKSTOP_MS to BACKSTOP_MAX_MS in idle), except while the
+// patched app is open. Blind (no /proc): every CHECK_MS, as before.
+var SCAN_MS = 3000, CHECK_MS = 6000, BACKSTOP_MS = 60 * 1000, BACKSTOP_MAX_MS = 10 * 60 * 1000;
 
 function Watcher(opts) {
     this.gate = new Gate(opts);
@@ -90,26 +124,33 @@ function Watcher(opts) {
     this.want = true;            // the first step after a start checks as root: an app already running is in the first scan
     this.last = -Infinity;
     this.wasQuiet = false;
+    this.backstopMs = BACKSTOP_MS;
 }
 // The watch cannot act (the proxy or the certificate is not ready): start over, and check as soon as it can.
-Watcher.prototype.blocked = function () { this.gate.reset(); this.want = true; };
+Watcher.prototype.blocked = function () { this.gate.reset(); this.want = true; this.backstopMs = BACKSTOP_MS; };
 // A root check failed (no root agent yet, the TV busy): try again after CHECK_MS, not a minute later.
-Watcher.prototype.failed = function () { this.want = true; };
+Watcher.prototype.failed = function () { this.want = true; this.backstopMs = BACKSTOP_MS; };
+// An unpatched YouTube is sitting in the background: keep the backstop at BACKSTOP_MS instead of backing off.
+Watcher.prototype.pending = function () { this.backstopMs = BACKSTOP_MS; };
 // now: ms; quiet: the proxy has connections (the patched app is open); canAct: false while relaunches are rate-limited.
 // Returns { blind: <error, once>, relaunch: true } or { check: 'check' | 'backstop' } (or neither).
 Watcher.prototype.step = function (now, quiet, canAct) {
     var out = {}, r = this.blind ? null : this.gate.scan(quiet);
     if (r && r.blind) { this.blind = true; out.blind = r.error; r = null; }
-    if (r && r.check) this.want = true;
-    if (this.wasQuiet && !quiet) this.want = true;      // it just closed: what started meanwhile was only noted
+    if (r && r.check) { this.want = true; this.backstopMs = BACKSTOP_MS; }
+    if (this.wasQuiet && !quiet) { this.want = true; this.backstopMs = BACKSTOP_MS; } // it just closed: what started meanwhile was only noted
     this.wasQuiet = quiet;
     if (!canAct) return out;
-    if (r && r.verdict === 'relaunch') { out.relaunch = true; return out; }
+    if (r && r.verdict === 'relaunch') { this.backstopMs = BACKSTOP_MS; out.relaunch = true; return out; }
     var kind = null;
-    if (this.blind || this.want) { if (now - this.last >= CHECK_MS) kind = 'check'; }
-    else if (!quiet && now - this.last >= BACKSTOP_MS) kind = 'backstop';
+    if (this.blind || this.want) {
+        if (now - this.last >= CHECK_MS) kind = 'check';
+    } else if (!quiet && now - this.last >= this.backstopMs) {
+        kind = 'backstop';
+        this.backstopMs = Math.min(this.backstopMs * 2, BACKSTOP_MAX_MS);
+    }
     if (kind) { this.want = false; this.last = now; out.check = kind; }
     return out;
 };
 
-module.exports = { Gate: Gate, Watcher: Watcher, classify: classify, COBALT_BIN: COBALT_BIN, SCAN_MS: SCAN_MS, CHECK_MS: CHECK_MS, BACKSTOP_MS: BACKSTOP_MS };
+module.exports = { Gate: Gate, Watcher: Watcher, classify: classify, parseAulPids: parseAulPids, COBALT_BIN: COBALT_BIN, SCAN_MS: SCAN_MS, CHECK_MS: CHECK_MS, BACKSTOP_MS: BACKSTOP_MS, BACKSTOP_MAX_MS: BACKSTOP_MAX_MS };
