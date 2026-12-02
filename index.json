@@ -90,14 +90,16 @@
     {
       "id": "notification-center",
       "name": "Notification Center",
-      "version": "0.3.1",
+      "version": "0.6.1",
       "author": "mclaudiopt",
-      "description": "Show LAN notifications as native TV banners via a companion app. Talks to Vetro on 127.0.0.1:8099 and fetches a sender's image/wallpaper URL only if sent.",
-      "permissions": [],
-      "url": "dist/notification-center-0.3.1.vplugin",
-      "sha256": "4cce53854f29c856523c39c4309f2dbd80c6f5b62fdf8c01a9aa61676d47ee11",
-      "size": 333147,
-      "signature": "BVKVC+XaJkPWOeFK6a5ovdv5Oh3vDcHSxngqAWTIXNvgBRdUpMaCB5REuuHYQ6ck1K6zt4v5XFi6C0v5VQVAwk+ou87kiT59sOZSvb+QnH4nOijq3i8zHXECT538kxG8g1jW/2ysjFe/GgREHokpDPY/93YV2DbcKgo3CzmdTiS+NuQFAimZEdKccWq/E4IYMMQcQmZalLUKtDPXB1SKiTdw+5VcLK2/ItCCriw7BygURx3AbCV6VrNWwBFAULr0lwZIBhqX/lGS8zONId/ODx0/l0ghOsQboCrQXecs/wl7lRmcgnkAofHhXCmxK1nAqemIv9EytpO4MveaGsmXIiOwELw7MHlpmS3hx7FcqFKZhjhE5bNDf+gp2IhaKEno9TvXtMP8jFhfeoIP6+y1tKGWFI2JgTYI75b8lVaRhjig1nMQFpFyRZNnXHKAvgreS/kav7HjeAYcY+Haojd4YcOM4xXfyXKEbov8e0NSum/PMAIFJMm/8LOR+wLCVhiC"
+      "description": "Native TV banners for notifications from any LAN device, with optional sounds. Runs one fixed paplay command; fetches a sender's image URL only if sent.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/notification-center-0.6.1.vplugin",
+      "sha256": "b5058d089b227c3aee55b39aca3857c6ba50a9b8e270de4e695a04b487bb1060",
+      "size": 369315,
+      "signature": "qN7xhRYHwTUnE7FtSW01QyvPskFSRiPKp9VE4JRAX7R8LyNSDkNzJwKXGdZqMDK3BzGIYAywwINCoU/eNLgbvPymznJq220ovYl6UmB8oaDNBqJLCk3Ac5JTL9Z/sjj/H1r2gK5ojvQMagfZDuhyNP+5w7HeR0SMkuRhGrpzMoV4Cj7BKSmTPn6m0SIKFg+AjE6WpabnnCnDzkNYmKHxfiWdRp9pJuS7hrTASxA/kMgZz0UBH4XuNNAGkdHeoEH+uUL6X57ORnEr73zCkkD+fUY2grLUnL0uPE8PcAcbF2MnVzt0gXGYw/a1VuXCZkhlHxj56FXPpjX6u+pj49jz5H0r9SF/3io/OCaI/YqKuH69pdUH/dD7+cq9WrYldJWOQ9dqX+S1EYa0six12M3LVXCFwbx+UNxxSJ1UAWXEopqkK9mdCFtZyQyoe8UfgX8nI0u3Op2Xw2nZhyPwsTszjA74gNeFWU1dTBNQ141geknGFMJXOg6wQrOgR9x2B0hI"
     },
     {
       "id": "prometheus",
