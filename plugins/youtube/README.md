@@ -97,10 +97,11 @@ The watch costs almost no root commands while nothing happens:
   the YouTube app's command line says whether it carries the plugin's flags.
 - A new process it cannot read (on Tizen an app usually cannot read another app's processes) that is still there 3 seconds later
   leads to one root check (`pgrep` on the YouTube app's command line), at most one every 6 seconds. Each process is tried once.
-- One root check a minute runs anyway, in case YouTube started in a way the list did not show. None runs while the patched app is
-  open, one right after it closes. A check that fails (at boot, before Vetro's root agent is there) is tried again after 6 seconds.
+- A backstop root check runs anyway, in case YouTube started in a way the list did not show: it starts at one a minute and slows
+  down to one every 10 minutes while nothing happens (staying at one a minute while an unpatched YouTube sits in the background).
+  None runs while the patched app is open, one right after it closes. A check that fails (at boot, before Vetro's root agent is there) is tried again after 6 seconds.
 - If the process list cannot be read at all, it falls back to a root check every 6 seconds.
-- `/api/status` → `watch` shows which way it runs (`aul`, `proc`, or `root`), how many root checks it made, and what found the app.
+- `/api/status` → `watch` shows which way it runs (`aul`, `proc`, or `root`), how many root checks it made, and what found the app. On Tizen 9, `foundInList` stays `0` because Vetro cannot read another app's `/proc/<pid>/cmdline`: the AUL list still triggers the prompt root check, so those catches count under `rootChecks`.
 
 ## The Home tile (optional, off by default)
 

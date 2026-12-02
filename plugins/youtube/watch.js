@@ -130,6 +130,8 @@ function Watcher(opts) {
 Watcher.prototype.blocked = function () { this.gate.reset(); this.want = true; this.backstopMs = BACKSTOP_MS; };
 // A root check failed (no root agent yet, the TV busy): try again after CHECK_MS, not a minute later.
 Watcher.prototype.failed = function () { this.want = true; this.backstopMs = BACKSTOP_MS; };
+// An unpatched YouTube is sitting in the background: keep the backstop at BACKSTOP_MS instead of backing off.
+Watcher.prototype.pending = function () { this.backstopMs = BACKSTOP_MS; };
 // now: ms; quiet: the proxy has connections (the patched app is open); canAct: false while relaunches are rate-limited.
 // Returns { blind: <error, once>, relaunch: true } or { check: 'check' | 'backstop' } (or neither).
 Watcher.prototype.step = function (now, quiet, canAct) {

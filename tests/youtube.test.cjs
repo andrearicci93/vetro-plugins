@@ -181,6 +181,20 @@ test('watch timing: idle TV, backstop backs off exponentially and caps at BACKST
  });
  assert.deepEqual(rReset.checks,[0,60000,180000,243000,303000,423000]);
 });
+test('watch timing: pending() keeps backstop at BACKSTOP_MS while unpatched YouTube is in background',()=>{
+ const w=new watchLib.Watcher({fs:fakeProc({'1':'/sbin/init'})}),checks=[];
+ for(let t=0;t<5*60000;t+=watchLib.SCAN_MS){
+  const a=w.step(t,false,true);
+  if(a.check){checks.push(t);w.pending();}
+ }
+ assert.deepEqual(checks,[0,60000,120000,180000,240000]);
+ const w2=new watchLib.Watcher({fs:fakeProc({'1':'/sbin/init'})}),checks2=[];
+ for(let t=0;t<=10*60000;t+=watchLib.SCAN_MS){
+  const a=w2.step(t,false,true);
+  if(a.check){checks2.push(t);if(t===180000)w2.pending();}
+ }
+ assert.deepEqual(checks2,[0,60000,180000,240000,360000,600000]);
+});
 test('watch timing: a process that is not ours and stays gets one prompt check',()=>{
  const procs={'1':'/sbin/init'};
  const r=simulate(procs,2,{21000:()=>{procs['800']='denied';}});
@@ -343,6 +357,68 @@ test('watch: /api/status reports watch.mode as aul, proc, or root',async t=>{
  procDenied=true;
  watchEntry.fn();
  assert.equal(getStatus().watch.mode,'root');
+});
+test('watch: bg check output resets backstop backoff and backstop relaunch logs updated wording',async t=>{
+ const fsNode=require('fs'),scriptLib=require('../plugins/youtube/userscript.js'),youtubePlugin=require('../plugins/youtube/index.js');
+ const port=40000+Math.floor(Math.random()*20000);
+ const origRead=fsNode.readFileSync,origStat=fsNode.statSync,origReaddir=fsNode.readdirSync,OrigUserScript=scriptLib.UserScript,origSetInterval=global.setInterval,origNow=Date.now;
+ fsNode.readFileSync=function(p,enc){
+  const np=String(p).replace(/\\/g,'/');
+  if(np==='/proc/net/unix')return unixTable(['/run/aul/apps/5001/11474/.app-sock']);
+  if(np.startsWith(setup.DIR))return enc==='utf8'?'CERT':'KEY';
+  return origRead.apply(fsNode,arguments);
+ };
+ fsNode.statSync=function(p){
+  const np=String(p).replace(/\\/g,'/');
+  if(np.startsWith(setup.CONTENT))return {isDirectory:()=>true};
+  if(np.startsWith(setup.DIR))return {mtime:new Date(0),size:100};
+  return origStat.apply(fsNode,arguments);
+ };
+ fsNode.readdirSync=function(p){
+  if(String(p).replace(/\\/g,'/')==='/proc')return ['1','11474'];
+  return origReaddir.apply(fsNode,arguments);
+ };
+ scriptLib.UserScript=function(){
+  this.load=()=>({body:Buffer.from('/*tt*/'),version:'1.15.2'});
+  this.ensure=cb=>cb(null,this.load());
+  this.forget=()=>{};
+ };
+ const intervals=[],checkCmd=setup.wrap(setup.checkScript());
+ let now=1000000,checkOut='bg\n';
+ const inst=youtubePlugin({
+  config:{get:()=>({port,tile:true,proxy:'lan'}),set:()=>{}},
+  execute:cmd=>Promise.resolve({stdout:cmd===checkCmd?checkOut:''})
+ });
+ t.after(async()=>{
+  Date.now=origNow;global.setInterval=origSetInterval;fsNode.readFileSync=origRead;fsNode.statSync=origStat;fsNode.readdirSync=origReaddir;scriptLib.UserScript=OrigUserScript;
+  await inst.stop();
+ });
+ Date.now=()=>now;
+ global.setInterval=function(fn,ms){intervals.push({fn,ms});return {unref(){}};};
+ inst.start();
+ global.setInterval=origSetInterval;
+ const getJson=ep=>{let body='';const res={writeHead(){},end(s){body=s;}};assert.equal(inst.route({method:'GET'},res,ep),true);return JSON.parse(body);};
+ for(let i=0;i<30&&getJson('status').proxy!=='up';i++)await new Promise(r=>setTimeout(r,10));
+ assert.equal(getJson('status').proxy,'up');
+ const watchEntry=intervals.find(x=>x.ms===watchLib.SCAN_MS);
+ assert.ok(watchEntry,'watch interval registered');
+ const runWatch=async()=>{watchEntry.fn();await new Promise(r=>setTimeout(r,10));};
+ await runWatch();
+ assert.equal(getJson('status').watch.rootChecks,1);
+ now+=60000;await runWatch();
+ assert.equal(getJson('status').watch.rootChecks,2);
+ now+=60000;await runWatch();
+ assert.equal(getJson('status').watch.rootChecks,3);
+ checkOut='';now+=60000;await runWatch();
+ assert.equal(getJson('status').watch.rootChecks,4);
+ now+=60000;await runWatch();
+ assert.equal(getJson('status').watch.rootChecks,4);
+ checkOut='relaunch\n';now+=60000;await runWatch();
+ const s=getJson('status'),logs=getJson('log').log;
+ assert.equal(s.watch.rootChecks,5);
+ assert.equal(s.watch.foundByBackstop,1);
+ assert.ok(logs.some(l=>l.includes('found by the backstop check')),String(logs));
+ assert.ok(logs.every(l=>!l.includes('once-a-minute')),String(logs));
 });
 
 test('inject: isTvPage, unquoted/quoted CSP meta removal, case-insensitive last </body>, and no-store headers',()=>{
