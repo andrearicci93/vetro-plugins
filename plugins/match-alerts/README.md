@@ -6,23 +6,34 @@ runtime. The Shard keeps the id `match-alerts` so an existing installation keeps
 
 ### Which Notification Center version is needed
 
-- The public catalog currently publishes Notification Center **0.3.1**; PR #34 proposes **0.6.1** (not merged). With those
-  versions the basic `banner` path works: `title`, `message`, `level`, `duration`, `source` and `group:false`. The Shard's
-  `refreshSounds()` calls `GET /api/api`, which 0.3.1 does not have, so sounds are simply omitted; sound, volume and the
-  `theme`/`action` fields are ignored. `overlay` mode does not exist before **0.8.0** and falls back to `banner`.
+- The public catalog publishes Notification Center **0.3.1**. With that version the basic `banner` path works: `title`,
+  `message`, `level`, `duration`, `source` and `group:false`. The Shard's `refreshSounds()` calls `GET /api/api`; 0.3.1
+  answers it but has no sound list, so the Shard keeps no known-sound list and asks for its configured sound names as
+  they are (`volume`, `theme` and `action` are ignored by that version). `overlay` mode does not exist before **0.8.0**
+  and falls back to `banner`. Newer Notification Center versions are not in the catalog yet.
 - `overlay`, adaptive sounds and per-section volume need Notification Center **0.8.0+**; the TVs in use here have
-  **0.16.0** (.7) and **0.17.1** (.3), installed from file. No catalog version offers `overlay` yet; PR #34 (0.6.1) does not.
+  **0.16.0** (.7) and **0.17.1** (.3), installed from file. No catalog version offers `overlay` yet.
 - `priority:"high"` for civil-protection warnings needs **0.13.0+**; on older versions the warning is still shown, just
   without the quiet-hours bypass.
 
-The panel has five tabs, in the same order as the module switches: **SETUP** (formerly General), **Sport**, **Weather**, **News** and **Technical** (Técnico).
+The panel has three tabs: **Work**, **Settings** and **System**. **Work** holds the three module sub-tabs — **Sport**,
+**Weather** and **News** — and **Sport** has two sub-tabs of its own, **Football** and **Other sports**.
 
 - **Weather** uses two columns, like the Notification Center Shard: meteorology (places, Open-Meteo, proactive warnings) and **Proteção Civil** (IPMA/ANEPC/RSS). The `civ.enabled` switch shows or hides the civil-protection column.
-- **Sport** has two sub-tabs: **Football** (clubs, alerts, goal simulation) and **Other sports** (picks for NBA/MLB/NHL/NFL/F1). The same `modules.sport` switch shows or hides the whole Sport tab.
-- The Modules switches in SETUP control tab visibility: **Sport**, **Weather** and **News**; SETUP and Technical are always visible. Previous/Next skip hidden tabs, and hiding a tab keeps all its saved parameters.
-- Each tab is split into collapsible sections. The tab bar stays at the top while scrolling, and the header has **Test all** (sport, weather, news, civil protection, 1 s apart) and **Save all**. The **Technical** tab holds the **Right now** card (status lines and Check now), Diagnostics: watched lines, log, provider health and **Clear log**, plus a `curl` example and the route list.
+- **Sport** has two sub-tabs: **Football** (clubs, alerts, goal simulation) and **Other sports** (picks for NBA/MLB/NHL/NFL/F1). The same `modules.sport` switch shows or hides the whole Sport sub-tab.
+- The Modules switches in **Settings** control sub-tab visibility: **Sport**, **Weather** and **News**; the civil-protection switch controls the Weather column. Settings and System are always visible. Previous/Next skip hidden sub-tabs, and hiding one keeps all its saved parameters.
+- Each tab is split into collapsible sections. The tab bar stays at the top while scrolling, and the header has **Test all** (sport, weather, news, civil protection, 1 s apart) and **Save all**. The **System** tab holds the **Right now** card (status lines and Check now), Diagnostics: watched lines, log, provider health and **Clear log**, plus a `curl` example and the route list.
 
-## SETUP (General)
+### Control center card
+
+The Shard also contributes one card to the launcher's Control center (Vetro 0.7+). It has four rows, one per module —
+**Check sport**, **Check weather**, **Check news** and **Check civil protection**. Each row shows that module's current
+status line (`idle`/`parado` when it has not run yet), and pressing OK on a row runs one check of that module now, exactly
+like the panel's **Check now**. That check is a real poll: it can send a banner when the module finds something new, on
+top of the usual timer. The card has no next-fixture row any more — OK only reaches the four actions, so a row without an
+action would answer "unknown action".
+
+## Settings (modules)
 
 | Module | Source | What it sends |
 |---|---|---|
@@ -104,7 +115,7 @@ Each competition is fetched once per cycle and shared by every club that follows
 request, not two. A competition with no matches is skipped for 5 minutes, one with matches for 2 minutes, and one with
 a live match (or a kick-off within 30 min) is polled every 20 s. The scoreboard only ever shows a match of one of your clubs.
 
-**Next match**: **SETUP → Right now** also lists the next fixture of each club ("Sporting CP: Sporting CP × FC Porto ·
+**Next match**: **System → Right now** also lists the next fixture of each club ("Sporting CP: Sporting CP × FC Porto ·
 Sat 29 Nov, 20:30"). It is found by scanning the competition scoreboards day by day (ESPN accepts one date per request),
 shared between clubs and cached for an hour. In **Football → Style** you can turn on **Warn before kick-off** and pick
 0/15/30/60 minutes (30 by default): one overlay banner per fixture is sent inside that window. Nothing is shown while
@@ -132,6 +143,10 @@ real notification through the same `banner()` path used by real goals, with `lev
 The default list is Sporting (2250, `ok`), Benfica (1929, `alert`), Porto (437, `info`) and Feyenoord (142, `alert`) —
 useful for testing Porto–Feyenoord. The list is editable in the panel (add by name/ESPN id/message/colour, change the
 colour, remove a club) and is stored in `config.sim.clubs`, separate from the clubs the Shard actually follows.
+
+The crest is built from the club's ESPN id only — `https://a.espncdn.com/i/teamlogos/soccer/500/<id>.png`, with `<id>`
+limited to digits. A club whose id is not numeric is not kept, so no arbitrary URL from the configuration can ever reach
+the Notification Center as `image`.
 
 ## Proteção Civil (column in the Weather tab)
 
@@ -187,8 +202,11 @@ No API-Football key is shipped in this repository. The key is stored in `ctx.con
 - Permissions: none (no `exec`).
 - Outgoing HTTPS: `site.api.espn.com` and `a.espncdn.com` (club/race crests sent as `image` to Notification Center),
   `v3.football.api-sports.io` (only with a key), `api.open-meteo.com`, `geocoding-api.open-meteo.com` (custom places),
-  `news.google.com`, the selected RSS hosts (CNN is plain HTTP), and for civil protection `api.ipma.pt`, `prociv.gov.pt`
-  and `www.noticiasaominuto.com`. The set is fixed by the code and the config only accepts known feed ids.
+  `news.google.com`, and for civil protection `api.ipma.pt`, `prociv.gov.pt` and `www.noticiasaominuto.com`.
+- The RSS hosts, one per feed id in the panel: `www.rtp.pt`, `feeds.feedburner.com` (Público), `observador.pt`,
+  `www.record.pt`, `maisfutebol.iol.pt`, `feeds.bbci.co.uk`, `rss.cnn.com` (plain HTTP, the only one), `feeds.skynews.com`,
+  `rss.nytimes.com`, `feeds.a.dj.com` (Wall Street Journal) and `www.espn.com`. The set is fixed by the code and the
+  config only accepts known feed ids.
 - Local: `POST http://127.0.0.1:8099/plugins/notification-center/api/notify`.
 - Stored in `ctx.config`: modules, clubs with their competitions, other sports, news sources, options and, if set, the
   API-Football key. Match baselines, seen events and news baselines are persisted in `ctx.config.history` so a restart
@@ -201,36 +219,36 @@ entities). `index.js` keeps the HTTP client, banners, config, watches, polling, 
 `providers/af.js` and `news.js` hold the providers and the news logic and receive their dependencies by injection. The
 bundle has 8 files, well below the 20 files / 512 KB limit.
 
-The mocked tests live in `tests/` (they require `../index.js`, so they need no TV or network). Run them all with:
+This repository is the catalog: every Shard lives under `plugins/<id>/` and is checked and packed from the repository
+root. The commands are the ones in `package.json`:
 
 ```bat
-node tests\run.js
 npm test
-npm run lint:es5
+npm run check
+npm run test:runtime
+node scripts/build.cjs
 ```
 
-The runner requires each script to exit 0 **and** print `ALL GOOD`, so a test with no assertions cannot pass silently.
-`npm run lint:es5` rejects ES6+ syntax in the four shipped Node files. `.github/workflows/test.yml` runs both checks on
-every push and pull request (Node 20, no TV needed).
+- `npm test` runs `node --test tests/*.test.cjs`. `tests/match-alerts.test.cjs` is the catalog-side contract check for this
+  Shard — start/status/stop, `/api/last` without config or keys, the test-club crest and the Control center rows. It needs
+  no TV and no network; the full mocked suite lives in the Shard's own repository.
+- `npm run check` (`node scripts/build.cjs --check`) validates every Shard: manifest fields, the ES5 syntax gate (`acorn`
+  with `ecmaVersion: 5`), no `eval`/`new Function`, the 20 files / 512 KB limits and the README. It also fails when
+  `dist/` or `index.json` no longer match the sources, so a change to any bundled file needs a rebuild.
+- `npm run test:runtime` runs `scripts/test-runtime.cjs`: it spawns each Shard with a mocked plugin host under Node 4.4.7,
+  12.4.0 and 20 and checks the lifecycle (factory, `start`, `status`, `stop`) plus the `card`/`cardSelect` methods of a
+  Shard that declares a Control center card.
+- `node scripts/build.cjs` (also `npm run build`) re-checks everything, writes `dist/<id>-<version>.vplugin` and
+  `index.json`, and prints the SHA-256 the catalog publishes. A signature is kept only while the entry's id, version and
+  SHA-256 stay the same.
 
-Use the script — it runs the Notification Center drift check **first**, builds a clean staging folder, runs
-`vetro check` and `vetro pack`, prints the sha256, and optionally installs and verifies on the TV:
-
-```bat
-pwsh -File build.ps1
-pwsh -File build.ps1 -Install
-pwsh -File build.ps1 -Install -TvIp 192.168.1.7
-```
-
-The Vetro packer is vendored in `tools/vetro/` (MIT, see `tools/vetro/LICENSE`), so no clone in `%TEMP%` is needed.
-The script also refuses to pack when the docs do not mention the manifest version, and prunes old bundles after a
-successful pack (keeps the current one and its predecessor). Staging is `build/stage`; both `build/` and `dist/` are
-gitignored. Pack from a folder that does **not** contain
-`dist/`: the packer bundles every subfolder, so `dist/` inside the project ends up inside the `.vplugin` (that is how a
-88 KB shard became 261 KB). The script copies `index.js`, `ui.html`, `manifest.json`, `README.md`, `LICENSE`, `news.js`
-and the `providers/` folder (`espn.js`, `af.js`) — the modules are loaded with local `require()` and will fail on the TV
-if missing. Installing manually is `POST http://<TV-IP>:8099/plugins/install` (bundle as body, header
-`X-Vetro-Sha256: <sha256>`), then `POST /plugins/match-alerts/enable`; updating = disable, install, enable.
+`.github/workflows/check.yml` runs `npm test` and `npm run check` on every push and pull request (Node 20, no TV needed),
+plus `scripts/check-changes.cjs` on a pull request, and the runtime harness on Node 4.4.7, 12.4.0 and 20. Pack from a
+folder that does **not** contain `dist/`: the packer bundles every subfolder. The bundle copies `index.js`, `ui.html`,
+`manifest.json`, `README.md`, `LICENSE`, `news.js` and the `providers/` folder (`espn.js`, `af.js`) — the modules are
+loaded with local `require()` and the Shard fails on the TV if they are missing. Installing by hand is
+`POST http://<TV-IP>:8099/plugins/install` (bundle as body, header `X-Vetro-Sha256: <sha256>`), then
+`POST /plugins/match-alerts/enable`; updating = disable, install, enable.
 
 Panel buttons show a spinner then a green/red flash. Routes: `/api/state` (full state, panel only), `/api/last`
 (read-only public view: `version`, `at`, `status`, `watches`, `next`, `civ`, `last`, `notify`, `health`, `log`; no config or keys),
@@ -252,10 +270,10 @@ the LAN — by design, since it carries no config or keys. Disable the Shard or 
 - 0.4.5 verified with mocked provider answers: geocoding by name, saving a custom place, the place appearing in the
   panel list and the weather banner using its coordinates, bad coordinates rejected, and removing the selected place
   falling back to Lisboa.
-- 0.4.6 verified with a focused mocked test (`test_robust.js`): a failing competition no longer hides the other
+- 0.4.6 verified with a focused mocked test: a failing competition no longer hides the other
   clubs, two clubs in the same match make one summary request, the scoreboard cache follows a 20 s / 2 min / 5 min
   schedule, and a news poll never sends more than 4 banners (at least 1 s apart), with leftovers kept for the next poll.
-- 0.4.9 verified with `test_next.js`: the next fixture appears in `/api/state`, the day scan stops at the first match
+- 0.4.9 verified with mocked tests: the next fixture appears in `/api/state`, the day scan stops at the first match
   and reuses its cache, the pre-kick-off banner is sent only once, and disabling the warning stops it.
 - 0.5.16 verified with mocked tests: Google News (PT) as the only default source, the 3-club cap, and the sound
   fallback when the Notification Center does not offer `golo` (it was added, withdrawn and re-added in 0.10.0).
@@ -267,15 +285,15 @@ the LAN — by design, since it carries no config or keys. Disable the Shard or 
 - 0.5.30 verified with mocked tests: two basketball picks of the same sport produce two independent watches, repeated
   picks are deduped, `/api/last` carries no config or key, and the module split preserves the existing flows. Verified on
   the TV: version 0.5.30, all six tabs render with zero console errors.
-- 0.5.31 verified with mocked tests (`tests/run.js`, 17 scripts): two F1 picks selected by ESPN event id follow two
-  different races and announce two different winners; `/api/races` lists both races; `test_flow.js` now asserts the
+- 0.5.31 verified with mocked tests (17 scripts): two F1 picks selected by ESPN event id follow two
+  different races and announce two different winners; `/api/races` lists both races; the flow test now asserts the
   sport/weather/news flow instead of only printing it.
-- 0.5.32: hygiene only — shipped sources are pure ASCII, `dist/`/`build/` are gitignored, and `build.ps1` runs the NC
-  check before pack/install (verified with `pwsh -File build.ps1 -Install`).
-- 0.5.33 verified with mocked tests (`tests/run.js`, 19 scripts): `/api/races` lists the whole F1 season sorted by date
+- 0.5.32: hygiene only — shipped sources are pure ASCII, `dist/`/`build/` are gitignored, and the old build script ran the
+  NC check before pack/install.
+- 0.5.33 verified with mocked tests (19 scripts): `/api/races` lists the whole F1 season sorted by date
   and falls back to the current scoreboard; the banner queue is bounded and drops are logged; failed notify POSTs are
   logged. The race picker disables **Add** when no race list is available. CI runs the same tests on every push.
-- 0.5.34 verified with mocked tests (`tests/run.js`, 20 scripts): provider health is recorded for success/failure and
+- 0.5.34 verified with mocked tests (20 scripts): provider health is recorded for success/failure and
   exposed in `state`/`last`, `POST /api/clearlog` empties the log, all panel `data-t` keys are translated (`mode` was
   missing), and queue drops are logged as `notify/queue`. The duplicate club-news card was removed from the News tab;
   club news is configured only in Football.
@@ -291,29 +309,31 @@ the LAN — by design, since it carries no config or keys. Disable the Shard or 
 - 0.5.38: design/a11y pass — light and dark themes (`color-scheme`), shared tokens, centered `max-width:1040px`,
   `role`/`aria-live`/`aria-selected` and `hidden` panes, focus ring, two-click Clear log, friendly offline error, and
   `curl`/route examples in the Technical tab. Added a **Control center card** with four "Check now" actions plus the
-  next fixture, `civ`/`health` in `status()`, and an ES5 syntax gate in CI.
+  next fixture (that last row was removed later, see 0.5.49), `civ`/`health` in `status()`, and an ES5 syntax gate in CI.
 - 0.5.39: half-time detection fix — ESPN's `First Half` / `Second Half` are playing time, not the
   interval; only `Halftime` / `Half Time` / `HT` / `Intervalo` with state `in` announce "Intervalo".
   A kick-off no longer sends both "Começou o jogo" and "Intervalo". 22 mocked tests.
 - 0.5.40: penalty alerts — ESPN's `Penalty - Saved` / `Penalty - Missed` (scoringPlay=false) now
   announce "Penalty falhado" with the taker's name; `Penalty Awarded` announces "Penalty marcado";
   a scored penalty remains a goal. Two new switches in the Football tab, default on. 23 tests.
-- 0.5.41: official name **NEWS** (id `match-alerts` unchanged). Panel merged into five tabs with Sport sub-tabs and a two-column Weather tab; `check-nc.ps1` keeps a snapshot per TV; `build.ps1 -Install` accepts several IPs. README documents compatibility with the catalog's Notification Center 0.3.1 and the newer 0.8.0+ features.
+- 0.5.41: official name **NEWS** (id `match-alerts` unchanged). The panel was merged into one page with tab groups (later reorganised into three tabs: Work, Settings, System), Sport sub-tabs and a two-column Weather tab. README documents compatibility with the catalog's Notification Center 0.3.1 and the newer 0.8.0+ features.
 - 0.5.42: all 41 checkboxes replaced by `role="switch"` pills with a sliding knob; 0.5.46 finished the conversion to the shared Vetro `.setting` + CSS On/Off pattern.
 - 0.5.43: the four module switches in **SETUP → Modules** are laid out horizontally in columns instead of a vertical list.
 - 0.5.44: tab order matches the module order — SETUP, **Sport**, **Weather**, **News**, Technical (civil protection stays a column inside Weather).
 - 0.5.45: the **Right now** card (status lines and Check now) moved from SETUP to **Technical**, and the On/Off text labels were removed from all switches — the pill alone shows the state.
-- 0.5.46: panel follows the shared `VETRO-UI-SHARDS.md` convention — dark Vetro tokens, every option as a `.setting` with the name on the left and an on/off switch on the right (`On/Off`, or `Ligado/Desligado` in Portuguese), no visible checkboxes, Vetro-style tabs, cards, buttons and focus rings.
+- 0.5.46: panel follows the common Vetro Shard panel conventions — dark Vetro tokens, every option as a `.setting` with the name on the left and an on/off switch on the right (`On/Off`, or `Ligado/Desligado` in Portuguese), no visible checkboxes, Vetro-style tabs, cards, buttons and focus rings.
 - **`mode: "overlay"` confirmed working** with Notification Center 0.8.0.
 
 ## 0.5.47 (2026-11-26)
 
 Sending to the Notification Center: real 5 s time limit, the answer is read, up to 3 retries (network error, 429, 5xx, failed; not 400/403), and every notification has a `category`.
 
+## 0.5.48 (2026-11-26)
+
+No night quiet any more: the 23h-07h switch of weather and news was removed. Quiet hours, if wanted, are set in the Notification Center.
+
 ## 0.5.49 (2026-11-27)
 
 The panel follows the common Shard interface: three tabs (Work with Sport/Weather/News sub-tabs, Settings, System), 44 px icon with a sentence, status chips, segmented EN/PT, Settings cards General/Notification/Sound/Backup, System in two columns with "Recently sent" on the right. The quiet-hours card and the global switch were removed — quiet hours belong to Notification Center and the Shard has no global `enabled`. Tested with 24/24 mocked tests.
 
-## 0.5.48 (2026-11-26)
-
-No night quiet any more: the 23h-07h switch of weather and news was removed. Quiet hours, if wanted, are set in the Notification Center.
+Control center card: seen on a Samsung Q70C (Tizen 9) with a later build of this Shard. The card is called NEWS ("Quick actions") and lists the four "Check now" rows, each with its current status; the launcher shortens a long row at the front. The next-fixture row was removed because the launcher's OK had no action for it.

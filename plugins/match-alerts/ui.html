@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>NEWS</title>
 <style>
-/* Tokens from VETRO-UI-SHARDS.md (vetro app/design-system/tokens.css). Dark only. */
+/* Tokens of the common Vetro Shard panel (dark only). */
 :root { color-scheme:dark;
   --bg:#080f23; --surface:#101c35; --raised:#192943; --text:#f5f8ff; --muted:#aab8d1;
   --border:#344360; --control:#7183a2; --action:#123bb5; --action-hover:#0e3095;
@@ -62,7 +62,7 @@ h1 { font-size:20px; margin:0; font-weight:500; line-height:1.2; }
 .card.wide { grid-column:1/-1; }
 h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:0 0 10px; font-weight:700; }
 label.f { display:block; font-size:12px; color:var(--dim); margin:10px 0 4px; }
-/* VETRO-UI-SHARDS.md: option name left, switch with On/Off right. */
+/* Common Vetro Shard panel convention: option name left, switch with On/Off right. */
 .setting { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:8px 0; }
 .setting > label:first-child { flex:1; min-width:0; cursor:pointer; }
 .switch { display:flex; min-height:44px; align-items:center; gap:12px; cursor:pointer; flex:none; }
@@ -127,7 +127,7 @@ pre { white-space:pre-wrap; word-break:break-word; margin:0; font:11px/1.5 var(-
 .hidden { display:none !important; }
 #toast[hidden], .drawer[hidden] { display:none !important; }
 
-/* VETRO-UI-SHARDS.md 0.19.0: preview on the left, one card per group, state chips, toast and drawer. */
+/* Common Vetro Shard panel conventions: preview on the left, one card per group, state chips, toast and drawer. */
 .lead { color:var(--dim); font-size:13px; margin:2px 0 12px; }
 .layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.9fr); gap:12px; align-items:start; }
 .systemcols { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:12px; align-items:start; }
@@ -889,7 +889,7 @@ table.api th { color:var(--dim); font-weight:500; }
     $("l-pt").setAttribute("aria-pressed", lang === "pt" ? "true" : "false");
   }
   var toastTimer = null, lastState = null;
-  // Success floats at the bottom for 4 s; an error stays next to the control (Vetro 0.19.0).
+  // Success floats at the bottom for 4 s; an error stays next to the control.
   function toast(msg) {
     var e = $("toast");
     if (!e || !msg) { return; }
@@ -1590,7 +1590,7 @@ table.api th { color:var(--dim); font-weight:500; }
     });
     act(this, chain.then(function () { say(tr("sent"), "ok"); }));
   });
-  // Vetro 0.19.0: amber confirmation in place, Cancel focused and Escape cancels.
+  // Amber confirmation in place, Cancel focused and Escape cancels.
   $("clear-log").addEventListener("click", function () {
     var btn = this;
     confirmHere(btn, tr("diagLog"), function () {

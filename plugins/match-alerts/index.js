@@ -640,11 +640,11 @@ module.exports = function (ctx) {
         var id = String(x.id || '');
         if (!/^\d{1,8}$/.test(id)) { return null; }
         var level = ['info', 'ok', 'warn', 'alert'].indexOf(String(x.level || '')) >= 0 ? String(x.level) : 'ok';
+        var logo = 'https://a.espncdn.com/i/teamlogos/soccer/500/' + id + '.png';
         return {
             id: id, name: clean(x.name || id, 30), level: level,
             msg: clean(x.msg || '', 120),
-            logo: /^https?:\/\//.test(String(x.logo || '')) ? clean(x.logo, 290) :
-                ('https://a.espncdn.com/i/teamlogos/soccer/500/' + id + '.png')
+            logo: logo
         };
     }
     function cfg() {
@@ -1638,15 +1638,16 @@ module.exports = function (ctx) {
         },
         // One card in the launcher's Control center (Vetro 0.7+): quick "Check now" actions
         // plus the current status lines. No extra permissions, no drawing on the TV.
+        // Every row must have an action here: the next fixture used to be listed too, but the
+        // launcher's OK only reaches cardSelect(), which answered "unknown action" for it.
         card: function () {
-            var c = cfg(), next = nextList()[0], rows = [
+            var c = cfg(), rows = [
                 { id: 'check-sport', label: c.lang === 'pt' ? 'Verificar desporto' : 'Check sport', value: status.sport.line || (c.lang === 'pt' ? 'parado' : 'idle') },
                 { id: 'check-weather', label: c.lang === 'pt' ? 'Verificar tempo' : 'Check weather', value: status.weather.line || (c.lang === 'pt' ? 'parado' : 'idle') },
                 { id: 'check-news', label: c.lang === 'pt' ? 'Verificar noticias' : 'Check news', value: status.news.line || (c.lang === 'pt' ? 'parado' : 'idle') },
                 { id: 'check-civ', label: c.lang === 'pt' ? 'Verificar proteccao civil' : 'Check civil protection', value: status.civ.line || (c.lang === 'pt' ? 'parado' : 'idle') }
             ];
-            if (next) { rows.push({ id: 'next-game', label: c.lang === 'pt' ? 'Proximo jogo' : 'Next match', value: next.home + ' - ' + next.away + ' ' + next.line }); }
-            return { rows: rows.slice(0, 7), note: c.lang === 'pt' ? 'Acoes rapidas' : 'Quick actions', choosable: true };
+            return { rows: rows, note: c.lang === 'pt' ? 'Acoes rapidas' : 'Quick actions', choosable: true };
         },
         cardSelect: function (rowId) {
             if (!running) { return { ok: false, note: 'offline' }; }
