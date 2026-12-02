@@ -315,7 +315,7 @@ module.exports = function (ctx) {
         return { setup: st.setup, error: st.error, script: have ? 'ready' : st.script, scriptVersion: scriptLib.VERSION, scriptError: st.scriptError,
             proxy: proxy.listening() ? 'up' : 'down', proxyAddress: proxyHost() + ':' + PORT, proxyMode: MODE, proxyError: st.proxyError, pages: st.pages, lastPage: st.lastPage,
             tileOn: tileOn, tileState: st.tileState, tileNote: st.tileNote, tunnels: s.tunnels, opened: s.opened, live: s.live, accepted: s.accepted, refused: s.refused, foreign: s.foreign,
-            watch: { mode: watcher.blind ? 'root' : 'processes', rootChecks: wst.checks, foundInList: wst.seen, foundByBackstop: wst.backstop } };
+            watch: { mode: watcher.blind ? 'root' : (watcher.gate.source || 'processes'), rootChecks: wst.checks, foundInList: wst.seen, foundByBackstop: wst.backstop } };
     }
 
     return {

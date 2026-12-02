@@ -100,7 +100,7 @@ The watch costs almost no root commands while nothing happens:
 - One root check a minute runs anyway, in case YouTube started in a way the list did not show. None runs while the patched app is
   open, one right after it closes. A check that fails (at boot, before Vetro's root agent is there) is tried again after 6 seconds.
 - If the process list cannot be read at all, it falls back to a root check every 6 seconds.
-- `/api/status` → `watch` shows which way it runs (`processes` or `root`), how many root checks it made, and what found the app.
+- `/api/status` → `watch` shows which way it runs (`aul`, `proc`, or `root`), how many root checks it made, and what found the app.
 
 ## The Home tile (optional, off by default)
 
