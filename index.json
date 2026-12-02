@@ -3,6 +3,20 @@
   "version": 1,
   "plugins": [
     {
+      "id": "arc-fix",
+      "name": "ARC receiver fix",
+      "version": "0.1.0",
+      "author": "thalesv6",
+      "description": "Resets legacy HDMI ARC receivers stuck in \"Decoder Off\" when a movie starts Dolby Digital or DD+.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/arc-fix-0.1.0.vplugin",
+      "sha256": "23d709c961f134e4f5d940fdbf55b98da211b11b195dfdd0cf1625cd4bad46a9",
+      "size": 36373,
+      "signature": "K5JqvDsAcZQqmU0dhE5Es1GAjCxBCMH2I0e40h13BP8ucC0Y4CyprjSIfmI/6yyBugGwTWFTsCOVTifB1la2W8cW8wbCXbhy32FpkuH2NH/L5CpsCX+caal1p8RlIqMMdICOxXu+aEom5386Ogc+MYORt0xrVRsaAuaozspxiyTri35OE1bA0P5i6fX0gqhgFB++5yCunFA1S0pbCQvHj+m91a9XG2bRUo1WQqiiUiv20ZVbfIbdFM23kLl91MbFjzRkS8D7zWEeyR92i42UHJ6F0vySHNYRKTp+v9zzDv1GLuSs01kgQDLlKPKvGYIf7hbetYzO0OBf59tvfuAZ/8lvbQAQdhG6eprzGPwtCYF/zZ8l5+6x1sxQCT7mw582/jv0PMLLxgWu6lRywzRNK6ThyXtTcznu8NYMTpsqYzXHJMa4XanOz6G1JCgiabnXbT87nwtjFWWe+cu9no1MB2+QSPAiIOVMn42htcNIoKxpVLRa2bmwZNs9wemh1J2M"
+    },
+    {
       "id": "art-sql",
       "name": "Art SQL API",
       "version": "0.1.1",
