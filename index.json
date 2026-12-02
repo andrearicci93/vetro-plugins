@@ -3,6 +3,22 @@
   "version": 1,
   "plugins": [
     {
+      "id": "anynet",
+      "name": "Anynet+ inputs",
+      "version": "0.7.1",
+      "author": "sSpeaker",
+      "description": "The TV's inputs as a Control center card (CEC devices, also behind a soundbar, and plain HDMI ports), plus an HDMI-CEC log and frame sender.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/anynet-0.7.1.vplugin",
+      "sha256": "0b220a51006d00933124f49a42b8f27122381d10b6f1e311a4ef7d0f4077e669",
+      "size": 84519,
+      "controlCenter": {
+        "label": "Inputs"
+      }
+    },
+    {
       "id": "arc-fix",
       "name": "ARC receiver fix",
       "version": "0.1.0",

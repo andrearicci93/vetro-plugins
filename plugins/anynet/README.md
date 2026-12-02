@@ -1,0 +1,112 @@
+# Anynet+ inputs
+
+A Vetro Shard that puts the TV's inputs on a **Control center card** (Down on the launcher's apps row): the HDMI-CEC
+devices the TV knows (its Anynet+ list, also the ones behind a soundbar, a receiver or an HDMI switch) and the HDMI
+ports that have something plugged in but no CEC. OK on a row opens it the way Samsung's Anynet+ menu does. A page in the
+Vetro dashboard sets the card up and has an **HDMI-CEC log** and a **frame sender**.
+
+## What it needs
+
+- **Vetro 0.7.0 or later** for the card, with root (the Shard asks for `exec`).
+- Samsung's CEC service, `hdmicec-service`, with its D-Bus API `org.tizen.tv.HdmiCec` (Anynet+ on).
+- For the log: the TV's .NET runtime at `/usr/bin/dotnet` (3.1 or later) on 32-bit ARM. Nothing is installed by this Shard.
+- The card on: **Vetro UI → Launcher → Control center**, switch **Inputs** on.
+
+## What the card does
+
+| Row | The row shows | OK |
+| --- | --- | --- |
+| a CEC device from the TV's list (`PlayStation 5`, `SHIELD`) | its HDMI port, or `active` when it is the active source | `ConnectToDevice(name)`: the TV sends `<Set Stream Path>`, the device wakes up and becomes the active source, a CEC-aware switch on the way follows, the TV changes to its input |
+| a remembered CEC device the TV does not list now (it slept through the TV's start) | `not seen` | the same; when the TV refuses and the fallback is on, the device's HDMI port is selected instead |
+| an HDMI port with something plugged in and no CEC device | its name, `active` when shown | the port's source key (`XF86DiscretHDMI<n>`), as Vetro does for inputs |
+| `TV` (option) | `active` when the tuner is shown | the TV source key |
+
+The card is read when the Control center opens (one `busctl` round on the TV, at most 2.5 s; an older list is shown with
+a note if the TV is slow). It never turns anything off: every row only selects an input.
+
+**Options** (the Shard's page): which rows are on the card, their names and order, what the right side shows (port and
+`active`, only `active`, nothing), audio systems (soundbar, receiver), a `TV` row, ports with nothing plugged in,
+remembering CEC devices (on by default; **Forget** removes one), and the HDMI-port fallback (on by default; behind a
+soundbar or a switch that port is the soundbar's, so a switch stays on its current input).
+
+**Limit:** the TV does not poll for CEC devices. It adds one when the device announces itself, so a device that slept
+through the TV's start is missing from its list (and from Samsung's own Anynet+ menu) until it speaks.
+
+## HDMI-CEC log and sender
+
+- **Log**: what the TV sends and receives on the CEC bus, decoded (addresses with the devices' names, about 90 message
+  names, keys, power states, physical addresses, OSD names). The TV's CEC chip only passes on frames addressed to the TV
+  and broadcasts. It runs only while the page is open and polls it: the page keeps a keepalive file fresh, and the
+  helper stops 15 s after the polling stops.
+- **Whole bus (optional)**: frames between other devices can be added from a separate CEC sniffer on the line that
+  serves `GET /api/cec/log` (for example the ESP32 of [ugreen-switch-cec](https://github.com/sSpeaker/ugreen-switch-cec)).
+  Empty by default; nothing is contacted until you enter an address.
+- **Send**: a frame typed as hex (`08:8F` = the TV asks Playback 2 for its power status; several frames separated by
+  `;`) is written to `/dev/micom-cec` as `[length][frame]` by Vetro's service (the device is mode 0666), and the TV's
+  CEC chip puts it on the bus. The source address in the header is sent as typed. The page offers harmless examples per
+  device (power status, OSD name, physical address, a key press and release).
+
+## Permissions
+
+`exec`, for the commands below (all through Vetro's root agent).
+
+### Commands it runs
+
+| Command | Purpose |
+| --- | --- |
+| `echo … \| base64 -d \| sh` | pass a fixed script to Vetro's root agent |
+| `busctl --timeout=2 call org.tizen.tv.hdmicec /org/tizen/tv/hdmicec org.tizen.tv.HdmiCec GetDeviceCount / GetDeviceName / GetDeviceType / GetDevicePortNum / GetActiveDeviceName / GetDeviceInfoByHdmiPort` | read the TV's CEC device list (the card, the page) |
+| `head -c 262144 /opt/usr/home/owner/apps_rw/com.samsung.tv.csfs/data/.sourceCache` (or `com.samsung.tv.home.media`) | read which HDMI ports have something plugged in, as Vetro does |
+| `vconftool get memory/system/source_type` | which input is shown |
+| `busctl … ConnectToDevice s <name>` | OK on a CEC row |
+| `/usr/bin/input_keyevent XF86DiscretHDMI<n>` / `XF86DiscretSourceTV` | OK on a port row or the TV row, and the fallback |
+| `ps -eo args` | whether the log helper already runs |
+| `/usr/bin/dotnet cecspy.dll --check-platform`, then `setsid … /usr/bin/dotnet cecspy.dll spy 3600 <keepalive>` | start the log helper in the background (page **Start log**) |
+
+Writing a frame to `/dev/micom-cec` needs no command: Vetro's service opens the device itself.
+
+### The helper: cecspy
+
+`CecSpy.cs` (this folder) is built by `scripts/build-anynet-helper.cjs` with .NET SDK 8.0.100 (`helpers/anynet/`) into
+`cecspy.dll`, shipped gzip + base64 as `cecspy.dll.gz.b64`. CI rebuilds it and fails unless the payload, the bundle and
+the pin in `index.js` match. The Shard checks the SHA-256 again before it writes the DLL to its folder.
+
+- `cecspy.dll` SHA-256: `1780517d275139726893c5aafea720298269dd2b21dde4ca0d90222bdd52140a`
+- What it does as root: attaches with `ptrace` (`PTRACE_SEIZE`) to the threads of `hdmicec-service`, stops them only at
+  system calls, and prints the bytes of every `read`/`write` on its `/dev/micom-cec` descriptor. It reads registers and
+  memory (`PTRACE_GETREGS`, `PTRACE_PEEKDATA`), never writes them, never writes to the device, and opens no network
+  connection. It detaches after 3600 s, 15 s after the keepalive file stops changing, or on SIGTERM; if it dies the
+  kernel detaches it and the service runs on.
+- Why ptrace: the micom driver keeps a single read queue and wakes one reader, so a second reader of `/dev/micom-cec`
+  would take frames away from the TV.
+- `--check-platform` refuses anything but 32-bit little-endian ARM (the register layout is ARM EABI); `--self-test`
+  checks the system-call decoding.
+
+## Network
+
+None by default. Only if you enter a CEC sniffer address: `GET <address>/api/cec/log?n=60` once a second while the log
+runs, read only. No other host.
+
+## Data it keeps
+
+In the Shard's folder on the TV: `config.json` (row names, hidden rows, order, options, the sniffer address, and the
+remembered CEC devices: name, type, HDMI port), `cec.log` (the log, cut at 2 MB), `cec.keepalive`, and `tool/cecspy.dll`
+with its runtime config. Removing the Shard in Vetro deletes them.
+
+## Tested
+
+Samsung **TQ65S93CATXXC** (2023), Tizen **9.0**, firmware **T-PTMCDEUC-0090-2220.4**, Vetro **0.7.3**, with an NVIDIA
+Shield and a PS5 behind an HDMI switch behind a Samsung soundbar on HDMI 3:
+
+- The TV's CEC API: the device list, `ConnectToDevice` for both devices (the TV sent `0F:86:31:30`, the switch
+  followed, the Shield woke up and became the active source), and a refused `ConnectToDevice` (`i -1`) for a device the
+  TV did not list.
+- The card as Vetro's launcher reads it (`/plugins/launcher/api/card`): PS5, Shield and HDMI 1 with their values.
+- cecspy following `hdmicec-service` for 20–30 s at a time: every frame matched an independent bus sniffer, the service
+  kept working, and the helper detached by itself. Raw frames written to `/dev/micom-cec` went on the bus, including one
+  with another source address.
+- This bundle (0.7.1) installed from a file: the Shard wrote `cecspy.dll` with the pinned SHA-256, `--check-platform` and
+  `--self-test` passed on the TV's runtime, and after the keepalive stopped the helper detached (`TracerPid` back to 0).
+- On the TV: the **Inputs** card in the Control center opened the Shield and the PS5, and its HDMI 1 row switched to
+  HDMI 1; on the page, **Send a frame** put the frame on the bus with its reply in the log, and **Start log** /
+  **Stop log** started and stopped the helper.
