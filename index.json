@@ -88,6 +88,21 @@
       "signature": "a6m7ROZlFioAqsgyA9ExzHmYK7wSD//L5UtuT+7MUVkQ/8d4o5t/jLz+F32ZhJprCP3qiJohqRmpCaA5OP+nt4+fQptOJacRBZFP81R7S46+tkDJ7SIXY3G+y9+x7MyMLmZnyUQ3C18cLsdTcKOy9bHXEKpGCFDK7TMRRnhv65R6Fqlc+AOkYjLSbplvkaA9QLiK4YLWUUDV4hZXzVUBmdzNNLqGpc12wvDBVFkS/63KtPSQfG+AVE+JpVygQToj5i4eD+xfuCiLt4Euv15MZQfARbF2o72Qv99Hq/rmfcPhkSg0hY28dPw7CbELcBhkppndDsA9YRoy6v81zN21joDvIgMURO+5/+QgW+4TxzhEF2c1rLZg/NswcVH0PgPF/pTjNrAsV6GlssTD5CqFouGeWNdK7jnOTxYtOPPHxvbxLIzoNAtTN2xJije+1e0KIQdYLhQ+d/eirPUpec3R3IK1CsetZ6LdlC+4ej0/xKPa9esUEbnwc1aeDAX6K4/x"
     },
     {
+      "id": "match-alerts",
+      "name": "NEWS",
+      "version": "0.5.49",
+      "author": "mclaudiopt",
+      "description": "Sport (ESPN), weather (Open-Meteo), news (RSS/Google News) and civil-protection (IPMA/ANEPC) alerts on Samsung TVs via Notification Center.",
+      "permissions": [],
+      "url": "dist/match-alerts-0.5.49.vplugin",
+      "sha256": "c5a485a2be2685d9f86f541e9bb58da79a95ccd8107a53633ce3b202ab4d6665",
+      "size": 331281,
+      "controlCenter": {
+        "label": "NEWS"
+      },
+      "signature": "BkOpqmDfAVqqzC7hN0y5UQK6CHiSBENCY4uoUIYGQ9JLIiwt7T/yMO1CVj3jbtU1EAVxBy6TFGF6UjwtraR8TE7CzlAFiWchYG2fyBj3oFIz1rLFADue1Ebu1ZBXCwvTp4hDpoJ2TYmEuPJ+3kLOXiApJA6B5pN0Pmd6FlcUJQjXldnGQGhS7wef04dYZZyXpSRHfjrLO38SCK7CkxLl1AD24e/ussVovSWGT94HxZ9o11KoHiMjFkZNWtciY9LRnGu+3eeb4pREaHxFPrtIZ7tmy9ldUbqey/r+DZ5+QoWysUdN9NqhI6KQ11H27HkcJwxqZ6O9V58qNuLbs89Qzuh18M/XbFj+Ys4QedI8hxYmCdbTmZJGqn7nWQ7nviS6CxmEfG2SE2dSxVYCoSGzQHbtmM/pgPBHKg6fev1VPtNDEcQv36ClSDtDNP/6/SF08gWi1Xl4AIgvMn+iOpy4OUVZ1TIiScKckV3M66GtkRPKZFwitlGHnEf3GCMbAAKa"
+    },
+    {
       "id": "notification-center",
       "name": "Notification Center",
       "version": "0.6.1",
