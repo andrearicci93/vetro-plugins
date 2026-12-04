@@ -16,12 +16,13 @@ runtime. The Shard keeps the id `match-alerts` so an existing installation keeps
 - `priority:"high"` for civil-protection warnings needs **0.13.0+**; on older versions the warning is still shown, just
   without the quiet-hours bypass.
 
-The panel has four pill tabs, like the Notification Center Shard: **Sport**, **Weather & news**, **Settings** and **System**.
+The panel has five pill tabs, like the Notification Center Shard: **Settings**, **Sport**, **News**, **Weather** and **System**. Everything is laid out in columns and always open (no folding sections).
 
-- **Sport** is football only: clubs (one card per club with its five main alerts, "More alerts" and "Competitions" folded), the Next-match warning, the provider and a folded set of tests. Other sports (NBA, MLB, NHL, NFL, Formula 1) were removed in 0.6.0.
-- **Weather & news** holds three sections one under the other: **Weather** (places, Open-Meteo, proactive warnings), **Proteção Civil** (IPMA/ANEPC/RSS) and **Headlines** (news sources). Each section is hidden by its own module switch in **Settings**; hiding one keeps its saved parameters.
-- **Settings** has the module switches, one **Banner style** card (mode, duration, sound and volume for each module, plus the goal layout inside Football) and Backup. Switches always come before their text.
-- **System** holds status, the **Right now** card (status lines and Check now), Diagnostics (watched lines, log, provider health, **Clear log**), a `curl` example and the route list. The header has **Test all** and **Save all**.
+- **Settings** has the module switches and one **Banner style** card (mode, duration, sound and volume for each module, plus the goal layout inside Football). Switches always come before their text.
+- **Sport** is football only: clubs (one card per club with its alerts and competitions), the next-match warning, the provider and the tests. Other sports (NBA, MLB, NHL, NFL, Formula 1) were removed in 0.6.0.
+- **News** holds the news sources and their settings.
+- **Weather** shows the weather (places, Open-Meteo, proactive warnings) on the left and **Proteção Civil** (IPMA/ANEPC/RSS) on the right. The module switches in **Settings** hide a tab or a column but keep its saved parameters.
+- **System** holds the **Right now** card (status lines and Check now), Diagnostics (watched lines, log, provider health, **Clear log**), a `curl` example and the route list. The header has **Test all** and **Save all**.
 
 ### Control center card
 
@@ -326,6 +327,6 @@ Control center card: seen on a Samsung Q70C (Tizen 9) with a later build of this
 ## 0.6.0
 
 - Football only: other sports (NBA, MLB, NHL, NFL, Formula 1), their picks and `/api/races` were removed. Old `others` settings are dropped on the next save.
-- Official name **News**. The panel has four pill tabs (Sport, Weather & news, Settings, System), one card per club, and a single Banner style card; toggles come before their text.
+- Official name **News**. The panel has five pill tabs in columns without folding sections (Settings, Sport, News, Weather, System), one card per club and a single Banner style card; toggles come before their text. The Backup and Status cards were removed.
 - Goal banners can be drawn as a **scene** (`bar`, `corner` or `bottom` layout, setting `football.goalLayout`) sent to Notification Center 0.31+ (`scene`, `dismiss`); with an older Notification Center, or if the hub refuses it, the normal banner is used. The default stays `bar` = the previous behaviour.
 - Verified with 31 mocked tests and on two real TVs (state=running, 0 errors; corner scene shown on the living-room TV).
