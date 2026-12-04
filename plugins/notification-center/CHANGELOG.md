@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.4
+
+- **Scenes:** a wide picture in an `img` element (for example a camera photo) now has nearly straight corners (radius up to 6 px); a logo, which is about square, keeps its rounded corners.
+
 ## 0.31.3
 
 - **Scenes:** the picture of an `img` element now fills its rectangle, keeping its shape (before it was fitted into a square of the shorter side, so a photo came out small). Logos in a square element look the same as before.

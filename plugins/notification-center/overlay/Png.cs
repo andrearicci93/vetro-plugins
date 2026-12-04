@@ -123,7 +123,7 @@ internal static partial class NcOverlay
         if (dh > bh) { dh = bh; dw = w * bh / h; }
         dw = Math.Max(1, dw); dh = Math.Max(1, dh);
         int[] px = new int[dw * dh];
-        int rad = Math.Min(dw, dh) / 5;
+        int rad = Math.Abs(dw - dh) > dw / 4 ? Math.Min(6, Math.Min(dw, dh) / 5) : Math.Min(dw, dh) / 5;
         for (int j = 0; j < dh; j++)
         {
             for (int i = 0; i < dw; i++)
