@@ -23,11 +23,11 @@ rate limit and key (`X-NC-Key`), set through the API; the panel tab **Senders** 
 
 **Copy the setup to another TV** (API only): `GET export` gives the settings, senders, webhooks and, with `sounds=1`, your own sounds as one JSON file; `POST import` on another TV that has the Notification Center puts them there. The sender keys are left out unless the request has `keys=1`.
 
-**Sounds** (optional): a request can ask for one of the TV's system sounds with `sound` (and `volume`); the default is silence. This Shard plays it with one fixed `paplay` command (see Permissions), at most one sound every 0.8 s, with a volume you set next to the selector (the system sounds are quiet, so 100 % is already boosted), and in time with the banner (the sound starts a delay after the request that you tune by ear, because the Shard cannot see when the banner appears). The **Try it** tab has one-click examples, a check that everything works, the sound tests and a goodie (10 seconds of a well-known tune played only with the notification sounds); the timing and your own sounds are in **Settings**.
+**Sounds** (optional): a request can ask for one of the TV's system sounds with `sound` (and `volume`); the default is silence. This Shard plays it with one fixed `paplay` command (see Permissions), at most one sound every 0.8 s, with a volume you set next to the selector (the system sounds are quiet, so 100 % is already boosted), and in time with the banner (the sound starts a delay after the request that you tune by ear, because the Shard cannot see when the banner appears). The **Try it** tab has one-click examples, a check that everything works, and the sound tests; the timing and your own sounds are in **Settings**.
 
-The panel (tabs **Send** (with the examples and tests), **Settings** (with the senders) and **System**) is bilingual (English by default, Portuguese optional) and has a form, links to the
+The panel (tabs **Notices** (status and the full log), **Senders**, **Settings** and **System** (with the tests, backup and help)) is bilingual (English by default, Portuguese optional) and has a form, links to the
 [request generator](https://mclaudiopt.github.io/tv-notification-center/gerador.html) and to the documentation, each with a button that copies its address, an icon
-picker (emoji list bundled in `emoji.json`: Unicode CLDR data from [emojibase-data](https://github.com/milesj/emojibase), MIT, no network) and an
+picker (a short built-in list of about 60 emoji, no network) and an
 installation status card.
 
 ## Interface rules
@@ -53,17 +53,17 @@ themselves, the styles in `app/service/dashboard.js`.
 
 ## Commands it runs
 
-Two fixed commands: the sound below, and the overlay bar after it.
+Two fixed commands: the sound below, and the scene helper after it.
 
 | Command | Why |
 | --- | --- |
 | `paplay --volume=<integer> /usr/share/feedback/sound/operation/<file>.wav` | plays one of the TV's own system sounds when a notification asks for one (`sound`). `<file>` is one of 8 fixed names, the integer is 65536 times the volume you set (10-100 %) times the request's `volume` times 3 (the system sounds are quiet), and nothing else is ever run |
 
-It runs only when a request has a `sound` (or calls `POST play`), at most once every 0.8 s, with an 8 second timeout. The goodie (`POST play` with `song`) runs the same command several times in a row from a fixed list in the code (10 seconds, one song at a time). The tests check the exact shape of every command.
+It runs only when a request has a `sound` (or calls `POST play`), at most once every 0.8 s, with an 8 second timeout. The tests check the exact shape of every command.
 
-### The overlay bar
+### The scene helper (overlay bar, panel and scenes)
 
-`mode: overlay`, `glass` and `panel` run the Shard's own helper, `dotnet <dir>/ncoverlay.dll --file <dir>/job.txt`, with the TV's `dotnet`. `<dir>` is `/home/owner/share/tmp/ncoverlay`, where the Shard unpacks the helper from `overlay/ncoverlay.dll.b64` (source: `overlay/Overlay.cs`). The text, colour, seconds, opacity, the paths of up to two PNG icons, whether to animate, the edge of the screen and the look are written into `job.txt`, one value per line, so no request text is ever on a command line. The helper draws a transparent notification-level window (the same kind the Vetro launcher uses), decodes the PNG itself, draws a large panel or a glass-like bar (a gradient and a bright edge, no blur) that slides and fades, with a light running along its lower edge (setting `overlayMotion`; graphics setup from [Vetro](https://github.com/andrearicci93/vetro), MIT, (c) 2026 Vetro contributors), and exits after the duration. A new bar closes the previous one first (by its pid file, only when `/proc/<pid>/cmdline` contains `ncoverlay`).
+`mode: overlay`, `glass` and `panel`, and every request with a `scene`, run the Shard's own helper: `dotnet <dir>/ncoverlay.dll --scenes <dir>/job.json`, with the TV's `dotnet`. `<dir>` is `/home/owner/share/tmp/ncoverlay`, where the Shard unpacks the helper from `overlay/ncoverlay.dll.b64` (source: `overlay/Draw.cs`, `Scene.cs`, `Png.cs`; rebuild with `node helpers/notification-center/pack.cjs` in the repository). **One process stays running** for the three lanes (`bar`, `corner`, `panel`), one transparent notification-level window per lane (the same kind the Vetro launcher uses), made when first needed. The Shard writes what each lane shows into `job.json` (a scene, the ids and paths of up to three PNG pictures it downloaded and, for its own looks, `fx`: the fade, slide, running light and swelling logo of `overlayMotion`) and the helper reads it again when it changes, so no request text is ever on a command line and nothing is killed and started for each notification. The helper checks the scene itself with the same strict rules as the Shard (`ncoverlay.dll --check <job>` does it without a screen) It decodes the PNG itself, sleeps (a wake-up every 0.5 s) when nothing moves and exits after about three hours without a request. The `glass` bar and the `panel` are scenes built by the Shard (graphics setup from [Vetro](https://github.com/andrearicci93/vetro), MIT, (c) 2026 Vetro contributors).
 
 ## Network
 

@@ -2,8 +2,6 @@
 // Notification Center: queue notifications from any device on the LAN and show them as native TV banners
 // through a small companion web app (see README). It talks to Vetro on 127.0.0.1:8099 (to launch that app); the one other thing it does on the
 // network is to fetch an http(s) image URL when a sender gives an `image`, `image2` or `wallpaper` (at most 2 at a time, 10 s each, 3 MB).
-// Everything that arrives from the LAN is untrusted JSON: values are type-checked (str/num/has from rules.js) before they are used.
-// Plain ES5: older TVs run Node 4.4.
 var fs = require('fs');
 var path = require('path');
 var http = require('http');
@@ -11,66 +9,114 @@ var https = require('https');
 var urlmod = require('url');
 var os = require('os');
 var rules = require('./rules.js');
+var sceneLib = require('./scene.js');
 
 var MAX_HOOK_BODY = 65536;
-// The tunes: [milliseconds from the start, sound]. We Will Rock You: stomp, stomp, clap (81 beats per minute). Beethoven's 5th: short, short, short, LONG (twice, then again).
-var SONGS = { rock: { title: 'We Will Rock You', steps: [] }, fate: { title: "Beethoven's 5th", steps: [] } };
-(function () {
-    var i, bar;
-    for (bar = 0; bar < 4; bar++) { for (i = 0; i < 3; i++) { SONGS.rock.steps.push([bar * 2960 + i * 740, i < 2 ? 'soft' : 'success']); } }
-    [0, 3400, 6800].forEach(function (base, n) {
-        [0, 280, 560].forEach(function (d) { SONGS.fate.steps.push([base + d, n === 1 ? 'chime' : 'success']); });
-        SONGS.fate.steps.push([base + 840, n === 1 ? 'alert' : 'rotation']);
-    });
-}());
+// A small built-in set for the icon picker (the full list was removed to keep the package small).
+var EMOJI_LIST = [["😀",0,"grinning face","rosto risonho",""],
+    ["😂",0,"face with tears of joy","rosto a chorar de rir",""],
+    ["😍",0,"smiling face with heart eyes","rosto sorridente com olhos de coração",""],
+    ["😎",0,"smiling face with sunglasses","rosto sorridente com óculos de sol",""],
+    ["😢",0,"crying face","rosto a chorar",""],
+    ["😡",0,"enraged face","rosto zangado",""],
+    ["😴",0,"sleeping face","rosto a dormir",""],
+    ["🤔",0,"thinking face","rosto a pensar",""],
+    ["👍",1,"thumbs up","polegar para cima",""],
+    ["👏",1,"clapping hands","mãos a aplaudir",""],
+    ["🙏",1,"folded hands","mãos juntas",""],
+    ["👋",1,"waving hand","mão a acenar",""],
+    ["🐶",2,"dog face","cara de cão",""],
+    ["🐱",2,"cat face","cara de gato",""],
+    ["🌸",2,"cherry blossom","flor de cerejeira",""],
+    ["🔥",2,"fire","fogo",""],
+    ["🍕",3,"pizza","pizza",""],
+    ["🍔",3,"hamburger","hambúrguer",""],
+    ["☕",3,"hot beverage","bebida quente",""],
+    ["🍺",3,"beer mug","caneca de cerveja",""],
+    ["🚗",4,"automobile","automóvel",""],
+    ["✈️",4,"airplane","avião",""],
+    ["🏠",4,"house","casa",""],
+    ["🌧️",4,"cloud with rain","nuvem com chuva",""],
+    ["☀️",4,"sun","sol",""],
+    ["⛈️",4,"cloud with lightning and rain","nuvem com trovoada",""],
+    ["❄️",4,"snowflake","floco de neve",""],
+    ["🌊",4,"water wave","onda",""],
+    ["⚽",5,"soccer ball","bola de futebol",""],
+    ["🏀",5,"basketball","bola de basquetebol",""],
+    ["🏆",5,"trophy","troféu",""],
+    ["🥇",5,"1st place medal","medalha de ouro",""],
+    ["🎉",5,"party popper","chapéu de festa",""],
+    ["🎮",5,"video game","videojogo",""],
+    ["🎬",5,"clapper board","claquete",""],
+    ["🎵",5,"musical note","nota musical",""],
+    ["🔔",6,"bell","sino",""],
+    ["📢",6,"loudspeaker","megafone",""],
+    ["📰",6,"newspaper","jornal",""],
+    ["📺",6,"television","televisão",""],
+    ["📱",6,"mobile phone","telemóvel",""],
+    ["💡",6,"light bulb","lâmpada",""],
+    ["🔑",6,"key","chave",""],
+    ["🔒",6,"locked","trancado",""],
+    ["📅",6,"calendar","calendário",""],
+    ["⏰",6,"alarm clock","despertador",""],
+    ["💰",6,"money bag","saco de dinheiro",""],
+    ["📷",6,"camera","câmara",""],
+    ["🚪",6,"door","porta",""],
+    ["🔋",6,"battery","bateria",""],
+    ["✅",7,"check mark button","botão de visto",""],
+    ["❌",7,"cross mark","cruz",""],
+    ["⚠️",7,"warning","aviso",""],
+    ["🚨",7,"police car light","luz de emergência",""],
+    ["ℹ️",7,"information","informação",""],
+    ["❤️",7,"red heart","coração vermelho",""],
+    ["⭐",7,"star","estrela",""],
+    ["🔴",7,"red circle","círculo vermelho",""],
+    ["🟢",7,"green circle","círculo verde",""],
+    ["🟡",7,"yellow circle","círculo amarelo",""],
+    ["🟨",7,"yellow square","quadrado amarelo",""],
+    ["🟥",7,"red square","quadrado vermelho",""],
+    ["🇵🇹",8,"flag: Portugal","bandeira: Portugal",""],
+    ["🇪🇸",8,"flag: Spain","bandeira: Espanha",""],
+    ["🇬🇧",8,"flag: United Kingdom","bandeira: Reino Unido",""]];
+var EMOJI_GROUPS = ['Smileys', 'People', 'Animals', 'Food', 'Travel', 'Activities', 'Objects', 'Symbols', 'Flags'];
 var SOUND_DIR = '/usr/share/feedback/sound/operation/', SOUND_GAP_MS = 800;
-// The TV's system sounds are quiet: the volume the user sets (10-100 %) is multiplied by this to get the paplay volume (100 % = 3.0, about +9.5 dB).
 var SOUND_BOOST = 3;
-// The sound waits for the banner: Vetro needs a few seconds to start the banner service, which then records the id in this file (see app/service.js).
-// If the id never shows up there, the sound plays after SOUND_WAIT_MS anyway.
-var SEEN_FILE = '/tmp/notification-center-seen.json', SOUND_WAIT_MS = 10000, SOUND_POLL_MS = 50, MAX_WAITING_SOUNDS = 8;   // at most 8 sounds wait for their banner at once; more are skipped
-// The TV's system sounds a request can choose (the names are the closed list in rules.js).
+var SEEN_FILE = '/tmp/notification-center-seen.json', SOUND_WAIT_MS = 10000, SOUND_POLL_MS = 50, MAX_WAITING_SOUNDS = 8;
 var SOUND_FILES = { chime: 'normal_noti.wav', soft: 'select.wav', reward: 'vi_reward.wav', success: 'vi_success.wav', alert: 'vi_fail.wav', rotation: 'p_rotation_fail.wav', open: 'home_open.wav', poweron: 'power_on.wav' };
-// Your own sounds: WAV files uploaded through the panel or POST sound-upload, kept in CUSTOM_DIR on the TV. Only names matching CUSTOM_NAME_RE that are files in that folder can be played.
 var CUSTOM_DIR = '/home/owner/share/tmp/nc-sounds', CUSTOM_NAME_RE = /^[a-z0-9][a-z0-9-]{0,23}$/, MAX_CUSTOM = 12, MAX_WAV_BYTES = 1048576, MAX_WAV_SECONDS = 10;
 var MAX_TITLE = 40, MAX_MESSAGE = 200, MAX_QUEUE = 5, MAX_RECENT = 20, MAX_RECENT_AGE_MS = 3600000, MAX_BODY = 8192, MAX_ICON = 16;
 var DEFAULT_SECONDS = 30, MIN_SECONDS = 5, MAX_SECONDS = 300, MIN_RELAUNCH_MS = 2000, APP_ACTIVE_MS = 3500;
-// The banner service reads the queue from this file, so it needs no network and no Vetro key (it still works with pairing on).
 var QUEUE_FILE = '/tmp/notification-center-queue.json';
-var REPORT_FILE = '/tmp/notification-center-report.json', MAX_REPORTS = 8;   // diagnosis of the banner service
+var REPORT_FILE = '/tmp/notification-center-report.json', MAX_REPORTS = 8;
 var REPORT_TEXT = ['stage', 'node', 'fetch', 'webapis', 'postFunction', 'source', 'fileError', 'netError', 'error', 'returned', 'id'];
-var DEFAULT_APP = 'NotifCtr01.NotifCenter';   // the companion app (screen: full-screen card, native banner)
-var SERVICE_APP = 'NotifCtr01.Svc';           // its background service (native banner over the running app, no app switch)
+var DEFAULT_APP = 'NotifCtr01.NotifCenter';
+var SERVICE_APP = 'NotifCtr01.Svc';
 var LEVELS = { info: 1, ok: 1, warn: 1, alert: 1 };
 var MIN_DURATION = 1, MAX_DURATION = 60, DEFAULT_DURATION = 8;
-var MODES = rules.MODES;   // banner (default) = native banner over the running app, from the background service; full = full-screen card; both = card + banner
-var BARS = { overlay: 1, glass: 1, panel: 1 };   // drawn over the picture by the Shard's own native helper: flat bar, glass bar, large panel
-// The overlay bar is drawn by a small .NET program (overlay/Overlay.cs, shipped compiled as overlay/ncoverlay.dll.b64) that the TV's own dotnet runs.
-// The Shard unpacks it into OVERLAY_DIR, writes the text into a job file there (never on a command line) and runs one fixed command.
+var MODES = rules.MODES;
+var BARS = { overlay: 1, glass: 1, panel: 1, scene: 1 };
 var OVERLAY_DIR = '/home/owner/share/tmp/ncoverlay';
 var OVERLAY_COLORS = { info: '00beff', ok: '34c78f', warn: 'ffb020', alert: 'ee5a74' };
-var OVERLAY_RUNTIMECONFIG = '{"runtimeOptions":{"tfm":"netcoreapp3.1","framework":{"name":"Microsoft.NETCore.App","version":"3.1.0"},"configProperties":{"System.Globalization.Invariant":true}}}';
+var OVERLAY_RUNTIMECONFIG = '{"runtimeOptions":{"tfm":"netcoreapp3.1","framework":{"name":"Microsoft.NETCore.App","version":"3.1.0"},"configProperties":{"System.GC.Concurrent":false,"System.Globalization.Invariant":true}}}';
+var LANE_SET = { bar: 1, corner: 1, panel: 1 }, HELPER_LIFE_S = 10800, MAX_SHOWN = 12;
 
 module.exports = function (ctx) {
-    // Where Vetro listens. Only a test passes ctx.vetro; on the TV it is always 127.0.0.1:8099.
     var vetro = ctx.vetro && typeof ctx.vetro === 'object' ? ctx.vetro : {};
     var VHOST = typeof vetro.host === 'string' ? vetro.host : '127.0.0.1', VPORT = typeof vetro.port === 'number' ? vetro.port : 8099;
-    var soundLast = null, soundAt = 0, soundTrace = null;   // soundTrace: when the last banner sound started and when its banner was seen (for the panel)
-    var queueFile = QUEUE_FILE, seenFile = SEEN_FILE, soundWaitMs = SOUND_WAIT_MS, waitingSounds = {}, songScale = 1;   // waitingSounds: notification id -> {fire, timer}
-    if (typeof ctx.queueFile === 'string') { queueFile = ctx.queueFile; }   // only a test changes this (each test Shard gets its own file)
-    if (typeof ctx.sound === 'object' && ctx.sound) {   // only a test changes these
+    var soundLast = null, soundAt = 0, soundTrace = null;
+    var queueFile = QUEUE_FILE, seenFile = SEEN_FILE, soundWaitMs = SOUND_WAIT_MS, waitingSounds = {};
+    if (typeof ctx.queueFile === 'string') { queueFile = ctx.queueFile; }
+    if (typeof ctx.sound === 'object' && ctx.sound) {
         if (typeof ctx.sound.gapMs === 'number') { SOUND_GAP_MS = ctx.sound.gapMs; }
         if (typeof ctx.sound.waitMs === 'number') { soundWaitMs = ctx.sound.waitMs; }
         if (typeof ctx.sound.seenFile === 'string') { seenFile = ctx.sound.seenFile; }
-        if (typeof ctx.sound.songScale === 'number') { songScale = ctx.sound.songScale; }
     }
-    var reportFile = typeof ctx.reportFile === 'string' ? ctx.reportFile : REPORT_FILE;   // only a test changes this
-    var serviceReports = [], serviceLaunch = null;   // what the banner service said, and what Vetro answered when asked to start it
-    var queue = [];      // active notifications (memory only)
-    var recent = [];     // last ones sent, for the page; kept in ctx.config so they survive a restart or an update
+    var reportFile = typeof ctx.reportFile === 'string' ? ctx.reportFile : REPORT_FILE;
+    var serviceReports = [], serviceLaunch = null;
+    var queue = [];
+    var recent = [];
     try { var saved = (ctx.config.get() || {}).recent; if (Array.isArray(saved)) { recent = saved.slice(0, MAX_RECENT); } } catch (e) { recent = []; }
-    function saveRecent() { try { var c = ctx.config.get() || {}; c.recent = recent; ctx.config.set(c); } catch (e) { /* storage unavailable */ } }
-    // An hour old is out of date: it leaves the list, and the stored copy with it (at start, on each new one, and before the list is read).
+    function saveRecent() { try { var c = ctx.config.get() || {}; c.recent = recent; ctx.config.set(c); } catch (e) { } }
     function dropOld() {
         var limit = Date.now() - MAX_RECENT_AGE_MS, kept = recent.filter(function (r) { return r.at > limit; });
         if (kept.length !== recent.length) { recent = kept; saveRecent(); }
@@ -78,30 +124,26 @@ module.exports = function (ctx) {
     dropOld();
     var seq = 0;
     var lastOpen = 0, appPoll = 0;
-    // When the full-screen app last reached this Shard (for the status route): the script nt.js, the queue poll and a picture, and from which address.
     var appSeen = { ntjs: 0, poll: 0, img: 0, from: '' };
     function mark(kind, req) {
         appSeen[kind] = Date.now();
         try { appSeen.from = str(req && req.socket && req.socket.remoteAddress).replace(/^::ffff:/, '').slice(0, 45); } catch (e) { appSeen.from = ''; }
     }
-    function ageS(t) { return t ? Math.round((Date.now() - t) / 1000) : null; }   // appPoll: when the app screen last asked for the queue (0 = it is closed)
+    function ageS(t) { return t ? Math.round((Date.now() - t) / 1000) : null; }
 
-    // Display language of the app screen and the panel: 'en' (default) or 'pt'. The only thing kept in ctx.config.
     function getLang() { var c = ctx.config.get() || {}; return c.lang === 'pt' ? 'pt' : 'en'; }
-    function appId() { return DEFAULT_APP; }   // fixed: nothing can point the Shard at another app
+    function appId() { return DEFAULT_APP; }
     function send(res, code, type, body) {
         res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
         res.end(body);
     }
     function sendJson(res, code, obj) { send(res, code, 'application/json; charset=utf-8', JSON.stringify(obj)); }
-    // The companion app can read the queue as a <script> when the TV's web runtime blocks cross-origin XHR.
     function sendScript(res, obj) {
         var json = JSON.stringify(obj).replace(/</g, '\\u003c');
         json = json.split(String.fromCharCode(0x2028)).join('\\u2028').split(String.fromCharCode(0x2029)).join('\\u2029');
         send(res, 200, 'application/javascript; charset=utf-8', 'window.__ncNotes&&window.__ncNotes(' + json + ');');
     }
     function wantsScript(req) { return /[?&]js=1(&|$)/.test(String(req.url || '')); }
-    // The body is collected as bytes and decoded once at the end, so a multi-byte character split between two chunks stays intact.
     function toBuf(d) { return Buffer.isBuffer(d) ? d : (Buffer.from && Buffer.from !== Uint8Array.from ? Buffer.from(String(d), 'utf8') : new Buffer(String(d), 'utf8')); }
     function readBody(req, cb, max) {
         var chunks = [], n = 0, limit = max || MAX_BODY, over = false;
@@ -110,29 +152,25 @@ module.exports = function (ctx) {
             var b = toBuf(d);
             n += b.length;
             if (n > limit) {
-                // Too large: answer 413 and drop the rest of the body without buffering it.
                 over = true; chunks = [];
-                if (cb.res) { try { sendJson(cb.res, 413, { error: 'request body too large' }); } catch (e) { /* already answered */ } }
+                if (cb.res) { try { sendJson(cb.res, 413, { error: 'request body too large' }); } catch (e) { } }
                 return;
             }
             chunks.push(b);
         });
         req.on('end', function () { if (!over) { cb(Buffer.concat(chunks).toString('utf8')); } });
     }
-    // A body handler that throws must never take the Shard down: answer 500 instead of letting the exception reach Vetro.
     function guard(res, fn) {
         var f = function (raw) {
-            try { fn(raw); } catch (e) { try { sendJson(res, 500, { error: 'internal error' }); } catch (e2) { /* the answer was already sent */ } }
+            try { fn(raw); } catch (e) { try { sendJson(res, 500, { error: 'internal error' }); } catch (e2) { } }
         };
-        f.res = res;   // readBody answers 413 on this response when the body is too large
+        f.res = res;
         return f;
     }
     function readBodyG(req, res, cb, max) { readBody(req, guard(res, cb), max); }
-    var limiter = rules.makeLimiter(), groups = {};   // per-source rate windows and recently seen repeats (memory only)
+    var limiter = rules.makeLimiter(), groups = {};
     var str = rules.str, num = rules.num, has = rules.has;
     function cfgGet() { return ctx.config.get() || {}; }
-    // Drops the grouping entries older than the window, and keeps at most MAX_GROUPS (the oldest go first). It walks the map only once it has grown past
-    // 50 entries, so a flood of distinct notifications cannot make every request slower.
     var MAX_GROUPS = 200;
     function pruneGroups(now, windowMs) {
         var keys = Object.keys(groups);
@@ -143,8 +181,6 @@ module.exports = function (ctx) {
             keys.sort(function (x, y) { return groups[x].at - groups[y].at; }).slice(0, keys.length - MAX_GROUPS).forEach(function (k) { delete groups[k]; });
         }
     }
-    // `app`: the id of an app installed on the TV (for example 9Ur5IzDKqV.TizenYouTube). Its icon is the picture of the notification when the request has no
-    // `image` of its own: Vetro serves it at /apps/icon (the same bounded download as any picture, PNG only for the overlay bar). Only a plain id is accepted.
     function appIconUrl(v) { var id = str(v); return /^[A-Za-z0-9._-]{1,64}$/.test(id) ? 'http://' + VHOST + ':' + VPORT + '/apps/icon?appId=' + id : ''; }
     function soundVolume(v) { return rules.clampVolume(v); }
     function settingsNow() { return rules.sanitizeSettings(cfgGet().settings, {}); }
@@ -159,13 +195,9 @@ module.exports = function (ctx) {
         Object.keys(imgCache).forEach(function (k) { if (!keep[k.split(':')[0]]) { delete imgCache[k]; } });
     }
 
-    // Asks Vetro to launch the companion app (at most once every 10 s), or its background service (every time: it is
-    // headless, so launching it only makes it read the queue and post the banner).
     function openApp(service, id) {
         var now = Date.now();
         if (!service) {
-            // The app screen announces itself while it is open (it polls every 2 s and says goodbye when it leaves), so a notification
-            // queued while it is open is simply picked up, and one queued while it is closed launches it again right away.
             if (now - appPoll < APP_ACTIVE_MS) { return 'app is open: it will pick it up'; }
             if (now - lastOpen < MIN_RELAUNCH_MS) { return 'skipped (launched less than 2 s ago)'; }
             lastOpen = now;
@@ -184,7 +216,7 @@ module.exports = function (ctx) {
                 });
             });
             rq.on('error', function (e) { if (service) { serviceLaunch = { at: now, error: clean(e && e.message, 200) }; } setStatus(id, 'failed', 'could not reach Vetro'); });
-            rq.setTimeout(5000);   // the timeout option alone is ignored before Node 6.8
+            rq.setTimeout(5000);
             rq.on('timeout', function () { rq.destroy(); });
             rq.write(body);
             rq.end();
@@ -192,9 +224,6 @@ module.exports = function (ctx) {
         } catch (e) { return 'error'; }
     }
 
-    // The app may only load resources from the addresses its config.xml declares, so the Shard fetches the picture and serves it itself.
-    // Only a notification's own `image` / `image2` / `wallpaper` URL is ever fetched (there is no route that fetches an arbitrary URL). Limits: 2 fetches at once
-    // (the others wait, at most 8 waiting, then "busy"), 10 s in total per fetch however slowly the server sends, 3 MB, 3 redirects; stop() aborts them all.
     var imgCache = {}, MAX_IMG = 3000000, MAX_FETCHES = 2, MAX_WAITING = 8, FETCH_DEADLINE_MS = 10000;
     var running = [], waiting = [];
     function pump() {
@@ -214,9 +243,9 @@ module.exports = function (ctx) {
             if (job.done) { return; }
             job.done = true;
             clearTimeout(job.timer);
-            job.reqs.forEach(function (q) { try { q.destroy(); } catch (x) { /* already closed */ } });
+            job.reqs.forEach(function (q) { try { q.destroy(); } catch (x) { } });
             running = running.filter(function (j) { return j !== job; });
-            try { cb(e, r); } catch (x) { /* the caller's answer failed: nothing to do */ }
+            try { cb(e, r); } catch (x) { }
             pump();
         }
         job.end = end;
@@ -249,13 +278,9 @@ module.exports = function (ctx) {
     function abortFetches() {
         var w = waiting; waiting = [];
         running.slice().forEach(function (j) { j.end('stopped'); });
-        w.forEach(function (x) { try { x.cb('stopped'); } catch (e) { /* ignore */ } });
+        w.forEach(function (x) { try { x.cb('stopped'); } catch (e) { } });
     }
 
-    // Sound: plays one of the TV's own system sounds. This Shard has the `exec` permission for exactly ONE command shape:
-    //     paplay --volume=<integer> /usr/share/feedback/sound/operation/<one of the fixed files above>
-    // The sound comes from a closed list and the volume is a clamped integer, so no text from a request ever reaches the command.
-    // At most one sound every 0.8 s (a flood of requests cannot make the TV play a flood of sounds).
     function playSound(name, volume) {
         if (typeof name !== 'string' || !rules.hasSound(name)) { return 'none'; }
         var now = Date.now();
@@ -263,7 +288,6 @@ module.exports = function (ctx) {
         soundAt = now;
         return execSound(name, volume, now);
     }
-    // The only place that runs a command.
     function execSound(name, volume, now) {
         var v = Math.round(65536 * (volume >= 10 && volume <= 100 ? volume : 100) / 100 * settingsNow().soundVolume / 100 * SOUND_BOOST), job;
         try { job = ctx.execute('paplay --volume=' + v + ' ' + (has(SOUND_FILES, name) ? SOUND_DIR + SOUND_FILES[name] : customDir() + '/' + name + '.wav'), 8000); } catch (e) { soundLast = { at: now, ok: false, error: 'exec failed' }; return 'requested'; }
@@ -274,29 +298,6 @@ module.exports = function (ctx) {
         return 'requested';
     }
 
-    // Goodie: about 10 seconds of a well-known tune made only of the notification sounds. The sounds have fixed pitches, so the tunes are recognised by their
-    // rhythm. The songs are fixed lists in the code (a request only picks a name), every step runs the same paplay command, one song at a time, at most 12 s.
-    var songTimers = [], songEnd = null;
-    function playSong(name) {
-        if (!has(SONGS, name)) { return 'unknown'; }
-        if (songEnd) { return 'busy'; }
-        var steps = SONGS[name].steps, last = 0;
-        steps.forEach(function (s) {
-            last = s[0] > last ? s[0] : last;
-            songTimers.push(setTimeout(function () { execSound(s[1], 100, Date.now()); }, Math.round(s[0] * songScale)));
-        });
-        songEnd = setTimeout(function () { songTimers = []; songEnd = null; }, Math.round((last + 2500) * songScale));
-        return 'playing';
-    }
-    function stopSong() {
-        songTimers.forEach(function (x) { clearTimeout(x); });
-        songTimers = []; clearTimeout(songEnd); songEnd = null;
-    }
-
-    // The sound goes with the banner. The banner appears some seconds after the request (Vetro has to start the banner service) and the Shard cannot see
-    // when: the service has no permission to write back. So the sound starts `soundDelayMs` after the request (a setting you tune by ear, with the test in the
-    // Testing tab); if the banner service did record the id in the file the Shard can read (other TVs), the sound starts as soon as it is seen.
-    // Full and both: the sound plays when the app screen asks for the queue. open:false notifications (never shown) play at once.
     function scheduleSound(note) {
         if (Object.keys(waitingSounds).length >= MAX_WAITING_SOUNDS) { return false; }
         var entry = { timer: null, done: false, fired: false }, started = Date.now();
@@ -324,10 +325,8 @@ module.exports = function (ctx) {
     function cancelSounds() { Object.keys(waitingSounds).forEach(function (id) { var e = waitingSounds[id]; e.done = true; clearTimeout(e.timer); }); waitingSounds = {}; }
     function soundAvailable() { return typeof ctx.execute === 'function'; }
 
-    // ---- your own sounds ----
     function customDir() { var d = ctx.sound && ctx.sound.dir; return typeof d === 'string' && /^[A-Za-z0-9_:\\\/.-]+$/.test(d) && d.charAt(0) !== '-' ? d : CUSTOM_DIR; }
     function soundNames() { return Object.keys(rules.SOUNDS).concat(Object.keys(rules.CUSTOM)); }
-    // Keeps rules.CUSTOM in step with the folder: only well-named .wav files, never a name of a built-in sound.
     function loadCustom() {
         var list = [];
         try { list = fs.readdirSync(customDir()); } catch (e) { list = []; }
@@ -337,7 +336,6 @@ module.exports = function (ctx) {
             if (m && !has(SOUND_FILES, m[1]) && Object.keys(rules.CUSTOM).length < MAX_CUSTOM) { rules.CUSTOM[m[1]] = 1; }
         });
     }
-    // A WAV the TV's paplay can surely play: PCM, 16 bit, mono or stereo, 8-48 kHz, short. Returns {seconds} or null.
     function wavInfo(b) {
         if (!b || b.length < 44 || b.length > MAX_WAV_BYTES || b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WAVE') { return null; }
         var pos = 12, fmt = null, dataLen = -1, id, len;
@@ -357,12 +355,12 @@ module.exports = function (ctx) {
             if (over) { return; }
             var b = toBuf(d);
             n += b.length;
-            if (n > max) { over = true; chunks = []; try { sendJson(res, 413, { error: 'request body too large' }); } catch (e) { /* already answered */ } return; }
+            if (n > max) { over = true; chunks = []; try { sendJson(res, 413, { error: 'request body too large' }); } catch (e) { } return; }
             chunks.push(b);
         });
         req.on('end', function () {
             if (over) { return; }
-            try { cb(Buffer.concat(chunks)); } catch (e) { try { sendJson(res, 500, { error: 'internal error' }); } catch (e2) { /* answered */ } }
+            try { cb(Buffer.concat(chunks)); } catch (e) { try { sendJson(res, 500, { error: 'internal error' }); } catch (e2) { } }
         });
     }
     function handleSoundUpload(req, res) {
@@ -374,7 +372,7 @@ module.exports = function (ctx) {
             var info = wavInfo(buf);
             if (!info) { return sendJson(res, 400, { error: 'not a WAV the TV can play: PCM 16 bit, mono or stereo, 8-48 kHz, at most ' + MAX_WAV_SECONDS + ' s and 1 MB' }); }
             var dir = customDir();
-            try { fs.mkdirSync(dir); } catch (e) { /* exists */ }
+            try { fs.mkdirSync(dir); } catch (e) { }
             if (!putFile(dir + '/' + name + '.wav', buf)) { return sendJson(res, 500, { error: 'could not save the file' }); }
             loadCustom();
             sendJson(res, 200, { ok: true, name: name, seconds: info.seconds });
@@ -386,28 +384,23 @@ module.exports = function (ctx) {
             try { b = JSON.parse(raw); } catch (e) { return sendJson(res, 400, { error: 'invalid JSON' }); }
             var name = rules.isObj(b) ? str(b.name) : '';
             if (!has(rules.CUSTOM, name)) { return sendJson(res, 404, { error: 'no own sound with that name' }); }
-            try { fs.unlinkSync(customDir() + '/' + name + '.wav'); } catch (e) { /* already gone */ }
+            try { fs.unlinkSync(customDir() + '/' + name + '.wav'); } catch (e) { }
             loadCustom();
             sendJson(res, 200, { ok: true, deleted: name });
         });
     }
 
-    // ---- overlay bar ----
-    // The helper is unpacked once into OVERLAY_DIR (again only if the file is missing or its size differs). The text goes into job.txt, one value per line,
-    // so no text from a request ever reaches a shell. The command is fixed; the directory is a constant (a test can point ctx.overlay.dir elsewhere).
     function overlayDir() { var d = ctx.overlay && ctx.overlay.dir; return typeof d === 'string' && /^[A-Za-z0-9_:\\\/.-]+$/.test(d) && d.charAt(0) !== '-' ? d : OVERLAY_DIR; }
     function overlayAvailable() { return typeof ctx.execute === 'function'; }
-    // Same pattern as the queue file: a new name with 'wx', then renamed over the target (never written through a planted symlink).
     function putFile(file, data) {
         var tmp = file + '.' + process.pid + '.' + Date.now().toString(36) + '.tmp';
-        try { fs.writeFileSync(tmp, data, { mode: 420, flag: 'wx' }); fs.renameSync(tmp, file); return true; } catch (e) { try { fs.unlinkSync(tmp); } catch (e2) { /* nothing to remove */ } return false; }
+        try { fs.writeFileSync(tmp, data, { mode: 420, flag: 'wx' }); fs.renameSync(tmp, file); return true; } catch (e) { try { fs.unlinkSync(tmp); } catch (e2) { } return false; }
     }
     function overlayInstall() {
         var dir = overlayDir(), dll = dir + '/ncoverlay.dll', rc = dir + '/ncoverlay.runtimeconfig.json', buf, size = -1, same = false;
         try {
-            try { fs.mkdirSync(dir); } catch (e) { /* exists */ }
+            try { fs.mkdirSync(dir); } catch (e) { }
             buf = require('zlib').gunzipSync(new Buffer(fs.readFileSync(path.join(__dirname, 'overlay', 'ncoverlay.dll.b64'), 'ascii'), 'base64'));
-            // The whole content is compared: .NET files grow in steps of 512 bytes, so a new helper can have the size of the old one.
             try { same = fs.readFileSync(dll).toString('base64') === buf.toString('base64'); } catch (e) { same = false; }
             if (!same && !putFile(dll, buf)) { return ''; }
             try { size = fs.statSync(rc).size; } catch (e) { size = -1; }
@@ -416,59 +409,81 @@ module.exports = function (ctx) {
         } catch (e) { return ''; }
     }
     function isPng(b) { return b && b.length > 33 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47; }
-    function overlayRun(note, icons, dir) {
-        function line(v) { return str(v).replace(/[\r\n]+/g, ' '); }
-        var s = settingsNow(), job = [line(note.title), line(note.message), OVERLAY_COLORS[has(OVERLAY_COLORS, note.level) ? note.level : 'info'], note.duration, s.overlayOpacity, icons[0], icons[1], s.overlayMotion ? 1 : 0, s.overlayPosition, note.mode === 'panel' ? 'panel' : 'glass', note.highlight].join('\n') + '\n';
-        if (!putFile(dir + '/job.txt', job)) { return setStatus(note.id, 'failed', 'could not write the bar'); }
-        // A bar that is still up is closed first (its pid is only used while it really is our helper), then the new one starts in the background.
-        var cmd = 'P=' + dir + '/pid; if [ -f $P ] && grep -q ncoverlay /proc/$(cat $P)/cmdline 2>/dev/null; then kill $(cat $P) 2>/dev/null; fi; ' +
-            '( dotnet ' + dir + '/ncoverlay.dll --file ' + dir + '/job.txt >/dev/null 2>&1 & echo $! > $P ); echo started';
-        try { ctx.execute(cmd, 8000).then(function () { setStatus(note.id, 'shown'); }, function () { setStatus(note.id, 'failed', 'the bar did not start'); }); } catch (e) { setStatus(note.id, 'failed', 'exec failed'); }
-    }
-    // One bar at a time, each for its duration; urgent ones first. A new note with the same replace key takes the place of the one that waits,
-    // or of the one on screen. Nothing waits behind the bar after stop().
-    var MAX_BARS = 5, barQueue = [], barNow = null, barTimer = null;
+    var lanes = sceneLib.create(), laneTimer = null, laneBusy = false, laneQuiet = 0, laneObj = {}, shownReq = {}, shownKeys = [];
     var barSecondMs = ctx.overlay && typeof ctx.overlay.secondMs === 'number' ? ctx.overlay.secondMs : 1000;
+    function laneClock() { return barSecondMs > 0 ? Date.now() / barSecondMs : 0; }
     function sameSlot(a, b) { return !!b.replace && a.replace === b.replace && a.source === b.source; }
-    function barFull(note) { return barQueue.length >= MAX_BARS && note.priority !== 'high' && !barQueue.some(function (n) { return sameSlot(n, note); }); }
-    function barShow(note, dir) {
-        barNow = note;
-        clearTimeout(barTimer);
-        if (barSecondMs > 0) { barTimer = setTimeout(function () { barNow = null; barNext(dir); }, note.duration * barSecondMs + 300); }
-        var urls = [note.image, note.image2], icons = ['', ''], left = urls.filter(Boolean).length;
-        if (!left) { return overlayRun(note, icons, dir); }
-        urls.forEach(function (url, i) {
+    function laneWrite() {
+        var jobObj = { cmd: 'show', seconds: HELPER_LIFE_S, lanes: {} }, any = false, dir = overlayDir();
+        sceneLib.LANES.forEach(function (name) { if (laneObj[name]) { jobObj.lanes[name] = laneObj[name]; any = true; } });
+        if (!putFile(dir + '/job.json', JSON.stringify(jobObj) + '\n')) { return false; }
+        if (any) { laneEnsure(dir); }
+        return true;
+    }
+    function laneEnsure(dir) {
+        if (laneBusy || Date.now() < laneQuiet) { return; }
+        var cmd = 'P=' + dir + '/pid; if [ -f $P ] && grep -q scenes /proc/$(cat $P)/cmdline 2>/dev/null; then echo running; else ' +
+            '( dotnet ' + dir + '/ncoverlay.dll --scenes ' + dir + '/job.json >/dev/null 2>&1 & echo $! > $P ); echo started; fi';
+        function done(started) { laneBusy = false; if (started) { laneQuiet = Date.now() + 6000; } }
+        laneBusy = true;
+        try { ctx.execute(cmd, 8000).then(function (r) { done(/started/.test(str(r && r.stdout))); }, function () { done(false); sceneLib.LANES.forEach(function (n) { if (lanes.shown[n]) { setStatus(lanes.shown[n].id, 'failed', 'the bar did not start'); } }); }); } catch (e) { done(false); }
+    }
+    function laneTurn(name, item) {
+        var d = item.data, dir = overlayDir(), files = {}, left = 0, names = ['image', 'image2', 'image3'];
+        function ready() {
+            var built = d.build ? d.build(files) : { scene: item.scene }, v = built.scene && sceneLib.validate(built.scene);
+            if (lanes.shown[name] !== item) { return; }
+            if (!v || !v.ok) { delete laneObj[name]; laneWrite(); setStatus(item.id, 'failed', 'scene refused: ' + (v ? v.error : 'not built')); return; }
+            laneObj[name] = { id: item.id, images: files, scene: built.scene };
+            if (built.fx) { laneObj[name].fx = built.fx; }
+            laneWrite();
+            setStatus(item.id, 'shown');
+        }
+        d.urls.forEach(function (url, i) {
             if (!url) { return; }
+            left += 1;
             fetchImage(url, function (err, hit) {
-                if (barSecondMs > 0 && barNow !== note) { return; }   // a newer bar took its place while the picture was loading
-                var file = dir + (i ? '/icon2.png' : '/icon.png');
-                if (!err && hit && isPng(hit.buf) && putFile(file, hit.buf)) { icons[i] = file; }
+                var file = dir + '/' + name + '-' + (i + 1) + '.png';
+                if (!err && hit && isPng(hit.buf) && putFile(file, hit.buf)) { files[names[i]] = file; }
                 left -= 1;
-                if (!left) { overlayRun(note, icons, dir); }
+                if (!left) { ready(); }
             });
         });
+        if (!left) { ready(); }
     }
-    function barNext(dir) {
-        var n;
-        while ((n = barQueue.shift())) {
-            if (n.expires > Date.now()) { return barShow(n, dir); }
-            setStatus(n.id, 'expired', 'waited too long');
-        }
+    function laneStep() {
+        var changes = sceneLib.step(lanes, laneClock()), wrote = false;
+        lanes.out.splice(0).forEach(function (o) { setStatus(o.id, o.why === 'queue full' ? 'dropped' : 'expired', o.why); });
+        changes.forEach(function (c) {
+            if (c.item) { laneTurn(c.lane, c.item); } else if (laneObj[c.lane]) { delete laneObj[c.lane]; wrote = true; }
+        });
+        if (wrote) { laneWrite(); }
+        if (!sceneLib.active(lanes) && laneTimer) { clearInterval(laneTimer); laneTimer = null; }
     }
-    function barStop() { clearTimeout(barTimer); barQueue = []; barNow = null; }
-    // Shows the bar. A PNG `image` becomes the icon on its left and a PNG `image2` the one on its right (fetched with the same bounded download as the card's pictures).
-    function overlayShow(note) {
+    function laneStop() {
+        clearInterval(laneTimer); laneTimer = null;
+        lanes = sceneLib.create(); laneObj = {};
+        try { fs.writeFileSync(overlayDir() + '/job.json', JSON.stringify({ cmd: 'stop' }) + '\n'); } catch (e) { }
+    }
+    function sceneShow(note, spec) {
         if (!overlayAvailable()) { return 'unavailable'; }
-        var dir = overlayInstall();
-        if (!dir) { return 'error'; }
-        barQueue = barQueue.filter(function (n) { if (sameSlot(n, note)) { setStatus(n.id, 'replaced'); return false; } return true; });
-        if (!barNow || barSecondMs <= 0 || sameSlot(barNow, note)) { barShow(note, dir); return 'requested'; }
-        if (note.priority === 'high') { barQueue.unshift(note); } else { barQueue.push(note); }
-        while (barQueue.length > MAX_BARS) { setStatus(barQueue.pop().id, 'dropped', 'queue full'); }
-        return 'queued';
+        if (!overlayInstall()) { return 'error'; }
+        var item = { id: note.id, key: note.replace ? note.source + '/' + note.replace : '', priority: note.priority, show: spec.show, ttl: Math.max(1, (note.expires - Date.now()) / 1000 * (barSecondMs > 0 ? 1000 / barSecondMs : 1)), scene: spec.scene, data: { urls: spec.urls, build: spec.build, lane: spec.lane, source: note.source } };
+        if (barSecondMs <= 0) { sceneLib.remove(lanes, function (it) { return it.data.lane === spec.lane; }); }
+        sceneLib.offer(lanes, spec.lane, item, laneClock()).forEach(function (id) { setStatus(id, 'replaced'); });
+        laneStep();
+        if (barSecondMs > 0 && !laneTimer && sceneLib.active(lanes)) { laneTimer = setInterval(laneStep, Math.max(5, Math.min(250, barSecondMs / 4))); if (laneTimer.unref) { laneTimer.unref(); } }
+        return lanes.shown[spec.lane] && lanes.shown[spec.lane].id === note.id ? 'requested' : 'queued';
+    }
+    function laneFull(note, lane) { return barSecondMs > 0 && sceneLib.isFull(lanes, lane, { priority: note.priority, key: note.replace ? note.source + '/' + note.replace : '' }); }
+    function lookSpec(note) {
+        var kind = note.mode === 'panel' ? 'panel' : 'glass';
+        return { lane: kind === 'panel' ? 'panel' : 'bar', show: note.duration, urls: [note.image, note.image2], build: function (files) {
+            var s = settingsNow();
+            return sceneLib.look(kind, { title: note.title, message: note.message, color: OVERLAY_COLORS[has(OVERLAY_COLORS, note.level) ? note.level : 'info'], images: [!!files.image, !!files.image2], highlight: note.highlight, opacity: s.overlayOpacity, motion: !!s.overlayMotion, top: s.overlayPosition === 'top', duration: note.duration });
+        } };
     }
 
-    // The apps of the TV, for the suggestions of the action button: the panel may only call routes of this Shard.
     function handleApps(res) {
         var done = false;
         function reply(list) { if (!done) { done = true; sendJson(res, 200, { apps: list }); } }
@@ -494,11 +509,6 @@ module.exports = function (ctx) {
         } catch (e) { reply([]); }
     }
 
-    // Installation status for the panel: is the companion app (and its service) installed, is Vetro pairing on, which Shard version.
-    // Only known fields are kept, as short plain text or small numbers.
-    // The banner service reports what it does: while it is alive, the app screen must not post the banners again.
-    // A service that says it failed does not count: after a banner it could not post (until it posts one again), or a queue it could not read
-    // (until it reads it). What it posted, or failed to post, is also kept per notification.
     var serviceSeenAt = 0, postBroken = false, readBroken = false, servicePosts = [];
     function serviceHeard(r) {
         if (r.stage === 'queue-failed') { readBroken = true; }
@@ -509,7 +519,6 @@ module.exports = function (ctx) {
         servicePosts.push({ id: r.id, ok: !postBroken });
         if (servicePosts.length > 20) { servicePosts.shift(); }
     }
-    // Does the banner service post this banner? Then the app screen must not.
     function serviceHas(id) {
         var i;
         for (i = servicePosts.length - 1; i >= 0; i--) { if (servicePosts[i].id === id) { return servicePosts[i].ok; } }
@@ -534,7 +543,6 @@ module.exports = function (ctx) {
             sendJson(res, 200, { ok: true });
         });
     }
-    // The copy the service leaves in a file, for a TV where it cannot reach the Shard over the network.
     function fileReport() {
         try {
             if (fs.statSync(reportFile).size > 20000) { return null; }
@@ -544,9 +552,9 @@ module.exports = function (ctx) {
     }
     function statusInfo(cb) {
         var out = { version: '', app: false, appVersion: '', service: false, pairing: 'unknown', handoff: false, sound: soundAvailable(), overlay: overlayAvailable(), screen: { ntjsAgoS: ageS(appSeen.ntjs), pollAgoS: ageS(appSeen.poll), imgAgoS: ageS(appSeen.img), from: appSeen.from, open: appPoll > 0 && Date.now() - appPoll < APP_ACTIVE_MS } }, left = 2;
-        try { out.handoff = fs.existsSync(queueFile); } catch (e) { /* unknown */ }
+        try { out.handoff = fs.existsSync(queueFile); } catch (e) { }
         out.serviceDiag = { launch: serviceLaunch, reports: serviceReports, file: fileReport() };
-        try { out.version = require('./manifest.json').version; } catch (e) { /* manifest not readable */ }
+        try { out.version = require('./manifest.json').version; } catch (e) { }
         function once() { var d = false; return function () { if (!d) { d = true; left -= 1; if (!left) { cb(out); } } }; }
         var d1 = once(), d2 = once();
         try {
@@ -561,7 +569,7 @@ module.exports = function (ctx) {
                             if (list[i].appId === DEFAULT_APP) { out.app = true; out.appVersion = str(list[i].version); }
                             if (list[i].appId === SERVICE_APP) { out.service = true; }
                         }
-                    } catch (e) { /* leave unknown */ }
+                    } catch (e) { }
                     d1();
                 });
             });
@@ -569,7 +577,6 @@ module.exports = function (ctx) {
             rq.setTimeout(5000);
             rq.on('timeout', function () { rq.destroy(); });
         } catch (e) { d1(); }
-        // Pairing: ask this TV on its own LAN address without a key; 401 means pairing is on.
         var ip = null, ifs = os.networkInterfaces(), k, j2;
         for (k in ifs) { if (ifs.hasOwnProperty(k)) { for (j2 = 0; j2 < ifs[k].length; j2++) { if (ifs[k][j2].family === 'IPv4' && !ifs[k][j2].internal && !ip) { ip = ifs[k][j2].address; } } } }
         if (!ip) { return d2(); }
@@ -591,7 +598,6 @@ module.exports = function (ctx) {
         for (i = 0; i < queue.length; i++) { if (queue[i].id === id) { note = queue[i]; } }
         var asked = /[?&]kind=(wallpaper|image2)(&|$)/.exec(String(req.url || '')), kind = asked ? asked[1] : 'image', src = note && note[kind], key = id + ':' + kind;
         if (!src) { return sendJson(res, 404, { error: 'no ' + kind + ' for that notification' }); }
-        // A theme wallpaper ("theme:sport", "theme:news") is a small SVG shipped with the Shard: served from the plugin folder, nothing is fetched.
         var tm = /^theme:(sport|news)$/.exec(String(src));
         if (tm) {
             return fs.readFile(path.join(__dirname, 'wallpapers', tm[1] + '.svg'), function (e, buf) {
@@ -614,14 +620,12 @@ module.exports = function (ctx) {
         });
     }
 
-    // Self-description of the API, built from the same constants that validate the requests, so it cannot drift from the code.
-    // Keep it in step with API.md: every new field, mode or route is added in code, here, and in API.md together.
     function describe() {
         var ver = '';
-        try { ver = require('./manifest.json').version; } catch (e) { /* manifest not readable */ }
+        try { ver = require('./manifest.json').version; } catch (e) { }
         return {
             name: 'notification-center', version: ver, apiVersion: 1,
-            features: ['category', 'status', 'ttl', 'replace', 'policy', 'image2', 'highlight', 'sourceTime'],
+            features: ['category', 'status', 'ttl', 'replace', 'policy', 'image2', 'highlight', 'sourceTime'].concat(overlayAvailable() ? ['scene', 'show', 'dismiss'] : []),
             base: '/plugins/notification-center/api/',
             auth: 'Same as the rest of Vetro: no key with pairing off; with pairing on, other devices send "Authorization: Bearer <key>". Shards on the same TV call http://127.0.0.1:8099 and need no key.',
             enums: { level: Object.keys(LEVELS), mode: Object.keys(MODES), sound: soundNames() },
@@ -636,6 +640,9 @@ module.exports = function (ctx) {
                 image: { type: 'url', note: 'http/https picture under the message on the full-screen card, or the left icon of the overlay bar (PNG), for example the logo of the home club. The Shard fetches it.' },
                 image2: { type: 'url', note: 'A second http/https picture, for example the logo of the away club: next to `image` on the card, the right icon of the overlay bar (PNG). Same rules as image; `app` does not fill it.' },
                 highlight: { type: 'string', enum: ['image', 'image2'], note: 'That logo fades in and out in glass and panel, for example the club that scored.' },
+                scene: { type: 'object', note: 'A drawing of your own, over the picture (only where features lists scene): {v:1, area:{w,h,anchor:tl|tr|bl|br|bc|tc|cc,margin}, opacity:20-100, hold:0-3600 s (0 = until dismissed), els:[box|text|img...]}. The hub checks it with the format in `scene` below, refuses the whole request with 400 and the reason when it is not valid, and draws it; it knows nothing about its subject. `message` is still required (the log shows it, and a hub that has no scene feature shows it as a normal notification). Pictures are `image`, `image2`, `image3` (PNG URLs), used by the img elements.' },
+                image3: { type: 'url', note: 'A third picture for a scene (for example a competition logo). Same rules as image; only a scene draws it.' },
+                lane: { type: 'string', enum: sceneLib.LANES, default: 'bar', note: 'Where a scene goes. One scene at a time per lane: the next waits (at most ' + sceneLib.MAX_QUEUE + '), priority high goes first, the same replace key replaces. While a panel is on screen the bar and the corner are put aside.' },
                 sourceTime: { type: 'integer or string', note: 'When the source published this: milliseconds, an ISO date and time, or YYYY-MM-DD. Shown before the message in TV local time. Send only what the source says, never the time of sending.' },
                 app: { type: 'string', note: 'Id of an app installed on the TV (for example 9Ur5IzDKqV.TizenYouTube; GET /apps on Vetro lists them). Its icon is used as the picture when there is no image: the card shows it, the overlay bar uses it as its icon.' },
                 wallpaper: { type: 'url', note: 'http/https full-screen background behind the card. The Shard fetches it. It wins over `theme`.' },
@@ -653,7 +660,13 @@ module.exports = function (ctx) {
                 source: { type: 'string', max: 32, note: 'Who is sending (a-z, 0-9, . _ -), or the header X-NC-Source. If a profile with that name exists, its defaults (also per category) fill in what you leave out, its allow switches can overrule what you ask for, and its key, enabled flag and rate limit apply. It is only a name the sender states: without it that profile does not apply (strict refuses unknown names).' },
                 key: { type: 'string', max: 64, note: 'The key of the source, when its profile has one: this field of POST notify, or the header X-NC-Key (which wins). ntfy and webhooks take the header only. Never stored with the notification.' }
             },
+            scene: { version: sceneLib.LIMITS.version, limits: { bytes: sceneLib.LIMITS.bytes, elements: sceneLib.LIMITS.elements, images: sceneLib.LIMITS.images, animated: sceneLib.LIMITS.animated, textCharacters: sceneLib.LIMITS.text, screen: [sceneLib.LIMITS.screenW, sceneLib.LIMITS.screenH] }, lanes: sceneLib.LANES,
+                format: 'Strict: any unknown key or value outside its limit refuses the whole scene (nothing is corrected). area {w 1-1920, h 1-1080, anchor tl|tr|bl|br|bc|tc|cc (tl), margin 0-200 (60)}; opacity 20-100 (55, backgrounds only); hold 0-3600 s (12, 0 = until dismissed; the scene fades in over 0.4 s and out over 0.8 s). els, at most 40, all x,y,w,h whole pixels inside the area: box {c rrggbb, optional c2 (second colour, top to bottom), r (corner radius 0-60), edge (bright rim)}; text {c, s 8-120 (30), v 1-64 characters, al l|c|r}; img {src image|image2|image3, at most 3}. Every element may have until (0.5-3600 s: it goes), anim {t pop|bounce|slide, d 0.2-3 s, n 1-5, at 0-60 s, amp, lift, from l|r|t|b, dist 10-400, out} (d x n at most 10 s, at most 12 animated) and, for plain boxes and text, pulse {c, p 0.5-10 s, n 0.5-3600 s}.',
+                examples: 'GET examples: ready-made test scenes (made-up data) and scenes that must be refused.' },
             endpoints: [
+                { method: 'POST', path: 'show', summary: 'Shows again for `seconds` (1-3600) the last scene that source sent with that `replace` key (for example the interval of a match). Same checks as notify.', returns: 'as notify; 404 when there is nothing to show' },
+                { method: 'POST', path: 'dismiss', summary: 'Takes the scenes of a source (all, or the one with `replace`) off the screen and out of the waiting lists. Body {source, replace?, key?}.', returns: '{ok, dismissed}' },
+                { method: 'GET', path: 'examples', summary: 'Test scenes with made-up data (the panel test buttons use them) and scenes that must be refused (400).', returns: '{examples:[{name, body}], invalid:[{name, body, error}]}' },
                 { method: 'POST', path: 'notify', summary: 'Send a notification (JSON body with the fields above). With quiet hours it may answer {ok, id, suppressed}; a repeat inside the grouping window answers {ok, id, merged:true, count}.', returns: '{ok, id, status: queued|shown|merged|suppressed|failed, reason, effective:{mode,sound,volume,duration}, open, sound}; 429 {error, retryAfter} when the queue is full or over the rate' },
                 { method: 'GET', path: 'notify-status?id=<id>', summary: 'What happened to one of the last notifications: queued, shown, merged, suppressed, replaced, expired, dropped, rejected or failed.', returns: '{ok, id, status, reason, source, category}' },
                 { method: 'POST', path: 'ntfy', summary: 'ntfy-compatible publish: body = message; headers Title, Priority (5 alert, 4 warning), Tags; or JSON {message,title,priority,tags}.', returns: '{ok, id, open}' },
@@ -671,7 +684,7 @@ module.exports = function (ctx) {
                 { method: 'GET', path: 'hooks', summary: 'The webhooks (templates that turn any JSON into a notification).', returns: '{hooks:{<name>:{title,message,level,icon,mode,duration,source,sound,volume}}, max, base}' },
                 { method: 'POST', path: 'hooks', summary: 'Create, change or delete a webhook.', body: '{name, message (template), title?, level?, icon?, mode?, duration?, sound? (a sound name), volume? (10-100), source?, delete?}; templates use {{a.b.0.c}} from the posted JSON', returns: '{ok, name, hook, url}' },
                 { method: 'POST', path: 'hook/<name>', summary: 'Send any JSON (up to 64 KB) to a webhook; its templates build the notification. Non-JSON bodies are available as {{text}}.', returns: 'same as notify' },
-                { method: 'POST', path: 'play', summary: 'Play one of the sounds without a notification, or a 10-second tune made of them (song). The sound volume setting applies. Answers 429 if another sound was played less than 0.8 s ago.', body: '{sound, volume?} or {song:"rock"|"fate"|"stop"}', returns: '{ok, sound:"requested"} or {ok, song:"playing"}' },
+                { method: 'POST', path: 'play', summary: 'Play one of the sounds without a notification. The sound volume setting applies. Answers 429 if another sound was played less than 0.8 s ago.', body: '{sound, volume?}', returns: '{ok, sound:"requested"}' },
                 { method: 'POST', path: 'sound-upload?name=<name>', summary: 'Upload one of your own sounds: the raw bytes of a WAV (PCM 16 bit, mono or stereo, 8-48 kHz, at most 10 s and 1 MB) as the body. The name is 1-24 characters of a-z, 0-9 and -, and cannot be a built-in sound; at most 12. Then use the name as `sound`.', returns: '{ok, name, seconds}' },
                 { method: 'POST', path: 'sound-delete', summary: 'Delete one of your own sounds.', body: '{name}', returns: '{ok, deleted}' },
                 { method: 'POST', path: 'action?id=<id>', summary: 'Used by the full-screen card when the button of a notification is pressed: launches the app that notification named in `action` (404 if that notification has no button or is gone, 429 if used less than 2 s ago).', returns: '{ok, app}' },
@@ -680,17 +693,14 @@ module.exports = function (ctx) {
                 { method: 'GET', path: 'apps', summary: 'The apps shown on the TV, for the app id of an action button.', returns: '{apps:[{appId,name}]} (empty if Vetro does not answer)' },
                 { method: 'GET', path: 'export[?sounds=1][&keys=1]', summary: 'The setup of this Notification Center as one JSON file (settings, sources, webhooks); sounds=1 adds your own sounds, keys=1 adds the keys of the senders (keep that file private). Load it on another TV with POST import.', returns: 'a JSON file ({format, formatVersion, shard, exportedAt, settings, sources, webhooks, sounds})' },
                 { method: 'POST', path: 'import', summary: 'Load a setup file made by GET export: the settings are replaced, sources and webhooks of the same name are replaced and the others are kept, sounds are added. Everything is checked again; what cannot be used is listed in skipped.', body: 'the file, as it is', returns: '{ok, imported:{settings,sources,webhooks,sounds}, skipped:[...]}' },
-                { method: 'GET', path: 'sounds', summary: 'The sounds a request can choose, whether this Shard can play sounds (exec granted), the volume and timing settings, the timing of the last banner sound (trace) and the result of the last attempt.', returns: '{sounds:[...], songs:[{name,title}], available, volume, delayMs, trace, last}' },
-                { method: 'GET', path: 'emoji', summary: 'The bundled emoji list used by the icon picker.', returns: '{source, groups, list}' },
+                { method: 'GET', path: 'sounds', summary: 'The sounds a request can choose, whether this Shard can play sounds (exec granted), the volume and timing settings, the timing of the last banner sound (trace) and the result of the last attempt.', returns: '{sounds:[...], available, volume, delayMs, trace, last}' },
+                { method: 'GET', path: 'emoji', summary: 'A short built-in emoji list (about 60) for the icon picker.', returns: '{source, groups, list}' },
                 { method: 'GET', path: 'api', summary: 'This description.', returns: 'JSON' }
             ],
             docs: 'API.md in the Shard folder'
         };
     }
 
-    // Hands the queue to the banner service through a file (world-readable: the service runs as another user). Written before the service is launched.
-    // Written under a new name with 'wx' (fails if the name exists, never follows a planted symlink) and then renamed over the target,
-    // so a symlink left at the target path is replaced, not written through.
     function writeQueueFile() {
         var tmp = queueFile + '.' + process.pid + '.' + Date.now().toString(36) + '.tmp';
         try {
@@ -699,13 +709,10 @@ module.exports = function (ctx) {
             }) }), { mode: 420, flag: 'wx' });
             fs.renameSync(tmp, queueFile);
         } catch (e) {
-            try { fs.unlinkSync(tmp); } catch (e2) { /* nothing to remove */ }
-            /* /tmp not writable: the service falls back to asking the Shard over the network */
+            try { fs.unlinkSync(tmp); } catch (e2) { }
         }
     }
 
-    // An emoji or emoji sequence of at most MAX_ICON UTF-16 units. It is cut only between whole characters (never inside a surrogate pair) and never
-    // left ending on a joiner or variation selector that belonged to a sequence that did not fit.
     function cleanIcon(v) {
         var t = str(v).replace(/[\x00-\x1f]/g, '').replace(/^\s+|\s+$/g, ''), out = '', i = 0, step, c;
         while (i < t.length) {
@@ -721,10 +728,8 @@ module.exports = function (ctx) {
         return out;
     }
 
-    // A picture of a notification: an http(s) URL only.
     function cleanUrl(u) { u = str(u).trim(); return /^https?:\/\/[^\s"'<>]{4,290}$/.test(u) ? u : ''; }
 
-    // ntfy-compatible publish: POST .../ntfy with the message as the body (headers Title, Priority, Tags) or JSON {message,title,priority,tags}.
     var NTFY_TAGS = { warning: '\u26A0\uFE0F', rotating_light: '\uD83D\uDEA8', white_check_mark: '\u2705', heavy_check_mark: '\u2714\uFE0F', tada: '\uD83C\uDF89',
         fire: '\uD83D\uDD25', soccer: '\u26BD', bell: '\uD83D\uDD14', skull: '\uD83D\uDC80', house: '\uD83C\uDFE0', package: '\uD83D\uDCE6', sunny: '\u2600\uFE0F' };
     function handleNtfy(req, res) {
@@ -736,7 +741,6 @@ module.exports = function (ctx) {
             var p = j ? num(j.priority) : NaN, tags;
             if (!(p >= 0)) { p = num(str(h.priority || h.p)); }
             tags = j && j.tags != null ? j.tags : (h.tags || h.ta || '');
-            // Never loop over something the sender controls: only a real array, or a comma list, and at most 10 entries.
             tags = (Array.isArray(tags) ? tags : str(tags).split(',')).slice(0, 10);
             b.level = p >= 5 ? 'alert' : p === 4 ? 'warn' : 'info';
             if (p >= 5) { b.priority = 'high'; }
@@ -763,25 +767,17 @@ module.exports = function (ctx) {
         }));
     }
 
-    // Play a sound without a notification (the panel's sound tests; any app can use it too). Only names from the closed list.
     function handlePlay(req, res) {
         readBodyG(req, res, function (raw) {
             var b;
             try { b = JSON.parse(raw); } catch (e) { return sendJson(res, 400, { error: 'invalid JSON' }); }
             b = rules.isObj(b) ? b : {};
-            if (b.song !== undefined) {
-                if (b.song === 'stop') { stopSong(); return sendJson(res, 200, { ok: true, song: 'stopped' }); }
-                if (!has(SONGS, b.song)) { return sendJson(res, 400, { error: 'song must be one of: ' + Object.keys(SONGS).join(', ') + ', stop' }); }
-                var played = playSong(b.song);
-                return sendJson(res, played === 'busy' ? 409 : 200, played === 'busy' ? { ok: false, error: 'a song is already playing (song: "stop" stops it)' } : { ok: true, song: played });
-            }
             if (!rules.hasSound(b.sound)) { return sendJson(res, 400, { error: 'sound must be one of: ' + soundNames().join(', ') }); }
             var st = playSound(b.sound, soundVolume(b.volume));
             sendJson(res, st === 'skipped' ? 429 : 200, st === 'skipped' ? { ok: false, error: 'too soon: one sound every 0.8 s' } : { ok: true, sound: st });
         });
     }
 
-    // Webhook: POST hook/<name> with any JSON. The hook's templates turn it into a notification ({{a.b}} = that value of the posted JSON).
     function handleHook(req, res, rawName) {
         var name = rules.cleanHookName(rawName), hooks = cfgGet().hooks || {}, hook = name && has(hooks, name) ? hooks[name] : null;
         if (!hook) { return sendJson(res, 404, { error: 'no such hook' }); }
@@ -793,7 +789,6 @@ module.exports = function (ctx) {
         }), MAX_HOOK_BODY);
     }
 
-    // What happened to a notification, kept with it in the recent list (GET recent, GET notify-status). Saved only when it changes.
     function setStatus(id, status, reason) {
         var i;
         for (i = 0; i < recent.length; i++) {
@@ -803,7 +798,6 @@ module.exports = function (ctx) {
         }
     }
     function record(entry) { dropOld(); recent.unshift(entry); if (recent.length > MAX_RECENT) { recent.pop(); } saveRecent(); }
-    // A refused request of a known sender is logged once (a flood of them cannot push everything else out of the list).
     function refuse(res, code, text, source, b, known) {
         var last = recent[0];
         if (known && !(last && last.status === 'rejected' && last.source === source && last.reason === text)) {
@@ -814,7 +808,6 @@ module.exports = function (ctx) {
         sendJson(res, code, code === 429 ? { error: text, reason: text, retryAfter: 60 } : { error: text, reason: text });
         return null;
     }
-    // Senders announce themselves by sending: the panel lists them with their categories. The configuration is only written for something new.
     var seenAt = {};
     function noteSeen(source, category) {
         if (!source) { return; }
@@ -834,9 +827,6 @@ module.exports = function (ctx) {
         return list;
     }
 
-    // The one way into the queue: applies the source's profile (key, enabled, rate, defaults), then validates, then quiet hours and grouping.
-    // The checks every sender goes through before anything is queued or sent: strict mode, the source's on/off switch, key and rate limit, then its defaults.
-    // Answers the error itself and returns null, or returns {b, source, settings}.
     function admit(b, headers, res, forcedSource) {
         var settings = settingsNow(), profiles = cfgGet().profiles || {};
         var source = forcedSource || rules.cleanSource(b.source || headers['x-nc-source']);
@@ -850,10 +840,8 @@ module.exports = function (ctx) {
         return { b: rules.applyProfile(b, profile), source: source, settings: settings };
     }
 
-    // ---- wallpaper themes you can add ----
     var THEME_NAME_RE = /^[a-z0-9][a-z0-9-]{0,23}$/, MAX_THEMES = 12;
     function storedThemes() { var t = cfgGet().themes; return rules.isObj(t) ? t : {}; }
-    // Keeps rules.CUSTOM_THEMES in step with the configuration: only well-named themes with an http(s) address, never the name of a built-in one.
     function loadThemes() {
         var t = storedThemes();
         Object.keys(rules.CUSTOM_THEMES).forEach(function (k) { delete rules.CUSTOM_THEMES[k]; });
@@ -863,7 +851,6 @@ module.exports = function (ctx) {
     }
     function themeNames() { return Object.keys(rules.THEMES).concat(Object.keys(rules.CUSTOM_THEMES)); }
     function customThemes() { var t = storedThemes(), out = {}; Object.keys(rules.CUSTOM_THEMES).forEach(function (n) { out[n] = cleanUrl(t[n]); }); return out; }
-    // The wallpaper a theme stands for: a built-in one is served by the Shard (theme:name), an own one is the address the user gave.
     function themeWallpaper(name) {
         if (has(rules.THEMES, name)) { return 'theme:' + name; }
         return has(rules.CUSTOM_THEMES, name) ? cleanUrl(storedThemes()[name]) : '';
@@ -891,13 +878,10 @@ module.exports = function (ctx) {
         });
     }
 
-    // ---- copy the setup to another TV ----
-    // GET export gives one JSON file with the settings, the sources, the webhooks and (only if asked) the own sounds and the sender keys;
-    // POST import reads such a file back through the same checks as every other route (nothing is trusted: each part is sanitised again).
     var SETUP_FORMAT = 'notification-center-setup', MAX_SETUP_BYTES = 12582912;
     function handleExport(req, res) {
         var q = String(req.url || ''), withKeys = /[?&]keys=1(&|$)/.test(q), withSounds = /[?&]sounds=1(&|$)/.test(q), c = cfgGet(), ver = '';
-        try { ver = require('./manifest.json').version; } catch (e) { /* manifest not readable */ }
+        try { ver = require('./manifest.json').version; } catch (e) { }
         var out = { format: SETUP_FORMAT, formatVersion: 1, shard: ver, exportedAt: new Date().toISOString(), keysIncluded: withKeys, settings: settingsNow(), sources: {}, webhooks: c.hooks || {}, themes: customThemes(), sounds: {} };
         Object.keys(c.profiles || {}).forEach(function (k) {
             var p = c.profiles[k], pub = rules.publicProfile(p);
@@ -906,7 +890,7 @@ module.exports = function (ctx) {
             out.sources[k] = pub;
         });
         if (withSounds) {
-            Object.keys(rules.CUSTOM).forEach(function (n) { try { out.sounds[n] = fs.readFileSync(customDir() + '/' + n + '.wav').toString('base64'); } catch (e) { /* gone: left out */ } });
+            Object.keys(rules.CUSTOM).forEach(function (n) { try { out.sounds[n] = fs.readFileSync(customDir() + '/' + n + '.wav').toString('base64'); } catch (e) { } });
         }
         var body = JSON.stringify(out, null, 1);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="notification-center-setup.json"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -919,7 +903,6 @@ module.exports = function (ctx) {
             if (!rules.isObj(d) || d.format !== SETUP_FORMAT || d.formatVersion !== 1) { return sendJson(res, 400, { error: 'not a Notification Center setup file' }); }
             var skipped = [], done = { settings: false, sources: 0, webhooks: 0, sounds: 0, themes: 0 };
             function short(v) { return str(v).replace(/[^A-Za-z0-9 ._-]/g, '?').slice(0, 32); }
-            // Sounds first, so that sources and webhooks can use them.
             if (rules.isObj(d.sounds)) {
                 Object.keys(d.sounds).forEach(function (name) {
                     var wb;
@@ -927,7 +910,7 @@ module.exports = function (ctx) {
                     if (!has(rules.CUSTOM, name) && Object.keys(rules.CUSTOM).length >= MAX_CUSTOM) { skipped.push('sound ' + name + ' (too many sounds)'); return; }
                     wb = new Buffer(d.sounds[name], 'base64');
                     if (!wavInfo(wb)) { skipped.push('sound ' + name + ' (not a WAV the TV can play)'); return; }
-                    try { fs.mkdirSync(customDir()); } catch (e) { /* exists */ }
+                    try { fs.mkdirSync(customDir()); } catch (e) { }
                     if (!putFile(customDir() + '/' + name + '.wav', wb)) { skipped.push('sound ' + name + ' (could not save)'); return; }
                     loadCustom(); done.sounds += 1;
                 });
@@ -950,7 +933,7 @@ module.exports = function (ctx) {
                         if (!name) { skipped.push('source ' + short(k)); return; }
                         if (!has(ps, name) && Object.keys(ps).length >= rules.MAX_SOURCES) { skipped.push('source ' + name + ' (too many sources)'); return; }
                         s = rules.sanitizeProfile(d.sources[k], cleanIcon, has(ps, name) ? ps[name] : {});
-                        if (s.error) { delete s.error; }   // an invalid key in the file is ignored: the source keeps the key it has (or none)
+                        if (s.error) { delete s.error; }
                         ps[name] = s; done.sources += 1;
                     });
                 }
@@ -965,12 +948,11 @@ module.exports = function (ctx) {
                     });
                 }
             });
-            loadThemes();   // the themes just imported can be used by the sources imported in the same file
+            loadThemes();
             sendJson(res, 200, { ok: true, imported: done, skipped: skipped.slice(0, 50) });
         }, MAX_SETUP_BYTES);
     }
 
-    // A high-priority notification goes to the front, the others to the back. When the queue is full the oldest normal one is dropped (the last one if all are high).
     function enqueue(note) {
         if (note.priority === 'high') { queue.unshift(note); } else { queue.push(note); }
         while (queue.length > MAX_QUEUE) {
@@ -979,14 +961,12 @@ module.exports = function (ctx) {
             setStatus(queue.splice(drop < 0 ? queue.length - 1 : drop, 1)[0].id, 'dropped', 'queue full');
         }
     }
-    // The button on the full-screen card: the id of an app installed on the TV (a plain id) and a short label. Nothing else is kept.
     function cleanAction(v) {
         if (!rules.isObj(v)) { return null; }
         var app = str(v.app);
         if (!/^[A-Za-z0-9._-]{1,64}$/.test(app)) { return null; }
         return { app: app, label: clean(v.label, 24) || 'Open' };
     }
-    // POST action?id=<id>: the user pressed the button of a notification on the card. The Shard launches the app that notification named (never one the request names now).
     var lastAction = 0;
     function handleAction(req, res) {
         var m = /[?&]id=([^&]+)/.exec(String(req.url || '')), id = '', note = null, i;
@@ -999,7 +979,7 @@ module.exports = function (ctx) {
         var body = JSON.stringify({ appId: note.action.app });
         try {
             var rq = http.request({ host: VHOST, port: VPORT, path: '/apps/launch', method: 'POST', timeout: 5000, headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, function (r) { r.resume(); });
-            rq.on('error', function () { /* Vetro busy or no such app */ });
+            rq.on('error', function () { });
             rq.setTimeout(5000);
             rq.on('timeout', function () { rq.destroy(); });
             rq.write(body);
@@ -1008,8 +988,6 @@ module.exports = function (ctx) {
         sendJson(res, 200, { ok: true, app: note.action.app });
     }
 
-    // `sourceTime`: when the source published what is being told. Milliseconds, an ISO date and time, or a date alone (YYYY-MM-DD).
-    // The TV shows it in its own local time before the message: the time for today, the day and the time otherwise.
     function sourceStamp(v) {
         var day = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null, d, now = new Date();
         function two(n) { return (n < 10 ? '0' : '') + n; }
@@ -1017,6 +995,47 @@ module.exports = function (ctx) {
         if (isNaN(d.getTime())) { return ''; }
         var date = two(d.getDate()) + '/' + two(d.getMonth() + 1), time = two(d.getHours()) + ':' + two(d.getMinutes());
         return '\uD83D\uDD52 ' + (day ? date : (d.toDateString() === now.toDateString() ? time : date + ' ' + time));
+    }
+
+    function rememberScene(source, replace, b) {
+        var k = source + '/' + replace, copy = JSON.parse(JSON.stringify(b));
+        delete copy.key; delete copy.seconds;
+        if (!has(shownReq, k)) { shownKeys.push(k); if (shownKeys.length > MAX_SHOWN) { delete shownReq[shownKeys.shift()]; } }
+        shownReq[k] = copy;
+    }
+    function handleShow(req, res) {
+        readBodyG(req, res, function (raw) {
+            var b, adm, k, again, secs;
+            try { b = JSON.parse(raw); } catch (e) { return sendJson(res, 400, { error: 'invalid JSON' }); }
+            b = rules.isObj(b) ? b : {};
+            adm = admit(b, req.headers || {}, res);
+            if (!adm) { return; }
+            k = adm.source + '/' + clean(b.replace, 40);
+            if (!clean(b.replace, 40) || !has(shownReq, k)) { return sendJson(res, 404, { error: 'no scene to show for that source and replace key' }); }
+            secs = num(b.seconds);
+            if (!(secs >= 1) || secs > 3600) { return sendJson(res, 400, { error: 'seconds must be 1-3600' }); }
+            again = JSON.parse(JSON.stringify(shownReq[k]));
+            again.scene.hold = Math.round(secs);
+            again.group = false;
+            submit(again, req.headers || {}, res, adm.source);
+        });
+    }
+    function handleDismiss(req, res) {
+        readBodyG(req, res, function (raw) {
+            var b, adm, key, ids, gone = [];
+            try { b = JSON.parse(raw); } catch (e) { return sendJson(res, 400, { error: 'invalid JSON' }); }
+            b = rules.isObj(b) ? b : {};
+            adm = admit(b, req.headers || {}, res);
+            if (!adm) { return; }
+            if (!adm.source) { return sendJson(res, 400, { error: 'source is required' }); }
+            key = clean(b.replace, 40) ? adm.source + '/' + clean(b.replace, 40) : '';
+            ids = sceneLib.remove(lanes, function (it) { return key ? it.key === key : it.data.source === adm.source; });
+            queue = queue.filter(function (n) { if (n.source === adm.source && (!key || sameSlot(n, { replace: clean(b.replace, 40), source: adm.source }))) { ids.push(n.id); return false; } return true; });
+            ids.forEach(function (id) { setStatus(id, 'dismissed'); gone.push(id); });
+            writeQueueFile();
+            laneStep();
+            sendJson(res, 200, { ok: true, dismissed: gone.length });
+        });
     }
 
     function submit(b, headers, res, forcedSource) {
@@ -1031,20 +1050,25 @@ module.exports = function (ctx) {
             var secs = num(b.seconds);
             if (!(secs >= MIN_SECONDS)) { secs = DEFAULT_SECONDS; }
             if (secs > MAX_SECONDS) { secs = MAX_SECONDS; }
-            // A request without a look takes the setting defaultMode. The panel cannot take the remote, so one with a button is the full-screen card.
-            // A banner becomes the bar when the setting bannerAsOverlay is on, or bannerImageAsBar and it has a picture; only when the bar can be drawn.
             var image = cleanUrl(b.image) || appIconUrl(b.app), image2 = cleanUrl(b.image2);
+            var useScene = b.scene !== undefined && b.scene !== null && overlayAvailable(), laneIn = 'bar', holdIn = 0, check;
+            if (useScene) {
+                if (b.lane !== undefined && !has(LANE_SET, b.lane)) { return refuse(res, 400, 'lane must be bar, corner or panel', source, b, true); }
+                check = sceneLib.validate(b.scene);
+                if (!check.ok) { return refuse(res, 400, 'scene refused: ' + check.error, source, b, true); }
+                laneIn = has(LANE_SET, b.lane) ? b.lane : 'bar';
+                holdIn = b.scene.hold === undefined ? 12 : b.scene.hold;
+            }
             var mode = has(MODES, b.mode) ? b.mode : settings.defaultMode;
-            // Without the helper a look that the sender did not ask for falls back to the banner.
             if (!has(MODES, b.mode) && has(BARS, mode) && !overlayAvailable()) { mode = 'banner'; }
             if (mode === 'panel' && cleanAction(b.action)) { mode = 'full'; }
             if (mode === 'banner' && overlayAvailable() && (settings.bannerAsOverlay || (settings.bannerImageAsBar && (image || image2) && overlayInstall()))) { mode = 'overlay'; }
-            // duration = how long the notification stays on the TV screen (the app shows it, then returns to the previous app). The bar has its own default.
+            if (useScene) { mode = 'scene'; }
             var dur = num(b.duration);
             if (!(dur >= MIN_DURATION)) { dur = has(BARS, mode) ? settings.overlayDuration : DEFAULT_DURATION; }
             if (dur > MAX_DURATION) { dur = MAX_DURATION; }
+            if (useScene) { dur = holdIn > 0 && holdIn < MAX_DURATION ? holdIn : MAX_DURATION; }
             if (secs < dur + 20) { secs = dur + 20; }
-            // ttl: after this many seconds the notification is old news and is not shown any more.
             var ttl = num(b.ttl);
             if (ttl >= 1) { secs = ttl > 3600 ? 3600 : ttl; }
             var category = rules.cleanCategory(b.category), stamp = sourceStamp(b.sourceTime);
@@ -1075,24 +1099,20 @@ module.exports = function (ctx) {
             };
             var entry = { id: note.id, title: note.title, message: note.message, level: note.level, mode: note.mode, duration: note.duration, icon: note.icon, image: note.image, image2: note.image2, highlight: note.highlight, wallpaper: note.wallpaper, theme: note.theme, priority: note.priority, action: note.action ? note.action.label : '', source: source, category: category, status: 'queued', reason: '', sound: note.sound, volume: note.volume, at: Date.now() };
             var effective = { mode: note.mode, sound: note.sound, volume: note.volume || 100, duration: note.duration };
-            // The list keeps the message as it was sent, with the time apart, so that Resend does not write it twice.
             if (stamp) { entry.message = message; entry.sourceTime = b.sourceTime; entry.stamp = stamp; }
-            // Quiet hours: below the allowed level the notification is only recorded, never shown.
             if (note.priority !== 'high' && rules.isQuiet(settings, note.level, new Date())) {
                 entry.suppressed = true; entry.status = 'suppressed'; entry.reason = 'quiet hours';
                 record(entry);
                 return sendJson(res, 200, { ok: true, id: note.id, status: 'suppressed', reason: 'quiet hours', suppressed: 'quiet hours', effective: effective });
             }
-            // Full: say so instead of accepting a notification that would never be shown.
-            var isOverlay = has(BARS, note.mode);
-            if (isOverlay ? barFull(note) : (note.priority !== 'high' && queue.length >= MAX_QUEUE && queue.every(function (n) { return n.priority === 'high'; }))) {
+            var isOverlay = has(BARS, note.mode), spec = null;
+            if (isOverlay) { spec = useScene ? { lane: laneIn, show: holdIn > 0 ? holdIn + 1 : 0, scene: b.scene, urls: [image, image2, cleanUrl(b.image3)], build: null } : lookSpec(note); }
+            if (isOverlay ? laneFull(note, spec.lane) : (note.priority !== 'high' && queue.length >= MAX_QUEUE && queue.every(function (n) { return n.priority === 'high'; }))) {
                 entry.status = 'rejected'; entry.reason = 'queue full';
                 record(entry);
                 if (res.setHeader) { res.setHeader('Retry-After', '10'); }
                 return sendJson(res, 429, { ok: false, id: note.id, error: 'queue full', reason: 'queue full', retryAfter: 10 });
             }
-            // Grouping: the same source, title, message and level within the window is counted, not shown again. It is skipped when it is off
-            // (groupSeconds 0) and for a request that says group:false (the panel's Resend and test buttons). The map only holds entries younger than the window.
             if (settings.groupSeconds && b.group !== false && !note.replace && note.priority !== 'high') {
                 var sig = [source, note.title, note.message, note.level].join(String.fromCharCode(1)), nowMs = Date.now(), g = has(groups, sig) ? groups[sig] : null, r;
                 if (g && nowMs - g.at < settings.groupSeconds * 1000) {
@@ -1104,27 +1124,24 @@ module.exports = function (ctx) {
                 groups[sig] = { at: nowMs, id: note.id, count: 1 };
                 pruneGroups(nowMs, settings.groupSeconds * 1000);
             }
-            // The overlay bar is drawn by the Shard's own helper, so it never goes through the queue the app and the banner service read.
             record(entry);
+            if (useScene && note.replace) { rememberScene(source, note.replace, b); }
             if (!isOverlay) {
                 if (note.replace) { queue = queue.filter(function (n) { if (sameSlot(n, note)) { setStatus(n.id, 'replaced'); return false; } return true; }); }
                 enqueue(note);
                 writeQueueFile();
             }
-            var opened = b.open === false ? 'not requested' : (isOverlay ? overlayShow(note) : openApp(note.mode === 'banner', note.id));
+            var opened = b.open === false ? 'not requested' : (isOverlay ? sceneShow(note, spec) : openApp(note.mode === 'banner', note.id));
             if (isOverlay && (opened === 'error' || opened === 'unavailable')) { setStatus(note.id, 'failed', 'the bar is not available'); }
-            // The sound is asked for only now: not for a notification held back by quiet hours or merged as a repeat. The overlay bar appears within a second, so its sound plays at once.
             var soundState = 'none';
             if (note.sound) {
                 if (b.open === false || soundWaitMs <= 0 || isOverlay) { soundState = playSound(note.sound, note.volume); } else { soundState = scheduleSound(note) ? 'requested' : 'skipped'; }
             }
-            // "shown" only where the Shard knows it: the bar that starts now. A launch or a start that fails later changes the status in the log.
             var status = entry.status === 'failed' ? 'failed' : (isOverlay && opened === 'requested' ? 'shown' : 'queued');
             sendJson(res, 200, { ok: true, id: note.id, status: status, reason: entry.reason, effective: effective, open: opened, sound: soundState });
         }
     }
 
-    // Sources (profiles), settings (quiet hours, grouping, strict) and webhooks are kept in ctx.config. Keys are never returned.
     function saveCfg(mut) { var c = cfgGet(); mut(c); ctx.config.set(c); }
     function handleProfiles(req, res) {
         if (req.method === 'GET') {
@@ -1139,7 +1156,6 @@ module.exports = function (ctx) {
             if (!source) { return sendJson(res, 400, { error: 'source must be 1-32 characters: a-z, 0-9, . _ -' }); }
             ps = cfgGet().profiles || {};
             if (b.delete === true) { saveCfg(function (c) { c.profiles = c.profiles || {}; delete c.profiles[source]; if (c.seen) { delete c.seen[source]; } if (c.opened) { delete c.opened[source]; } }); delete seenAt[source]; return sendJson(res, 200, { ok: true, deleted: source }); }
-            // {source, opened:true}: only remembers that the panel opened a sender that announced itself; no profile is made or changed.
             if (b.opened === true) {
                 var known = has(cfgGet().seen || {}, source);
                 if (known && !has(cfgGet().opened || {}, source)) { saveCfg(function (c) { c.opened = c.opened || {}; c.opened[source] = true; }); }
@@ -1189,7 +1205,7 @@ module.exports = function (ctx) {
 
     return {
         start: function () { loadCustom(); loadThemes(); },
-        stop: function () { abortFetches(); cancelSounds(); stopSong(); barStop(); queue = []; writeQueueFile(); },
+        stop: function () { abortFetches(); cancelSounds(); laneStop(); queue = []; writeQueueFile(); },
         status: function () { prune(); return { queued: queue.length, appId: appId() }; },
         route: function (req, res, sub) {
             sub = String(sub || '').split('?')[0].replace(/^\/+|\/+$/g, '');
@@ -1208,14 +1224,17 @@ module.exports = function (ctx) {
             if (sub === 'import' && req.method === 'POST') { handleImport(req, res); return true; }
             if (sub === 'sound-upload' && req.method === 'POST') { handleSoundUpload(req, res); return true; }
             if (sub === 'sound-delete' && req.method === 'POST') { handleSoundDelete(req, res); return true; }
-            if (sub === 'sounds' && req.method === 'GET') { sendJson(res, 200, { sounds: soundNames(), custom: Object.keys(rules.CUSTOM), songs: Object.keys(SONGS).map(function (k) { return { name: k, title: SONGS[k].title }; }), available: soundAvailable(), volume: settingsNow().soundVolume, delayMs: settingsNow().soundDelayMs, trace: soundTrace, last: soundLast }); return true; }
+            if (sub === 'sounds' && req.method === 'GET') { sendJson(res, 200, { sounds: soundNames(), custom: Object.keys(rules.CUSTOM), available: soundAvailable(), volume: settingsNow().soundVolume, delayMs: settingsNow().soundDelayMs, trace: soundTrace, last: soundLast }); return true; }
             if (sub === 'profiles' && (req.method === 'GET' || req.method === 'POST')) { handleProfiles(req, res); return true; }
             if (sub === 'settings' && (req.method === 'GET' || req.method === 'POST')) { handleSettings(req, res); return true; }
             if (sub === 'hooks' && (req.method === 'GET' || req.method === 'POST')) { handleHooks(req, res); return true; }
             if (/^hook\/[^\/]+$/.test(sub) && req.method === 'POST') { handleHook(req, res, sub.slice(5)); return true; }
-            if (sub === 'emoji' && req.method === 'GET') { sendFile(res, 'emoji.json', 'application/json; charset=utf-8'); return true; }
+            if (sub === 'emoji' && req.method === 'GET') { sendJson(res, 200, { source: 'A short built-in list (the full Unicode list is not in this version)', groups: EMOJI_GROUPS, list: EMOJI_LIST }); return true; }
             if (sub === 'nt.js' && req.method === 'GET') { mark('ntjs', req); sendFile(res, 'nt.js', 'application/javascript; charset=utf-8'); return true; }
             if (sub === 'notify' && req.method === 'POST') { handleNotify(req, res); return true; }
+            if (sub === 'examples' && req.method === 'GET') { sendFile(res, 'examples.json', 'application/json; charset=utf-8'); return true; }
+            if (sub === 'show' && req.method === 'POST') { handleShow(req, res); return true; }
+            if (sub === 'dismiss' && req.method === 'POST') { handleDismiss(req, res); return true; }
             if (sub === 'notifications' && req.method === 'GET') {
                 if (/[?&]src=app(&|$)/.test(String(req.url || ''))) {
                     mark('poll', req);
@@ -1252,7 +1271,7 @@ module.exports = function (ctx) {
             }
             if (sub === 'recent' && req.method === 'GET') { dropOld(); sendJson(res, 200, { recent: recent }); return true; }
             return false;
-            } catch (e) { try { sendJson(res, 500, { error: 'internal error' }); } catch (e2) { /* the answer was already sent */ } return true; }
+            } catch (e) { try { sendJson(res, 500, { error: 'internal error' }); } catch (e2) { } return true; }
         }
     };
 };

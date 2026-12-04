@@ -57,15 +57,15 @@
     {
       "id": "notification-center",
       "name": "Notification Center",
-      "version": "0.30.22",
+      "version": "0.31.3",
       "author": "mclaudiopt",
       "description": "Native TV banners and an overlay bar for notifications from any LAN device, with optional sounds. Runs fixed commands only; fetches an image URL only if sent.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/notification-center-0.30.22.vplugin",
-      "sha256": "dff597afbd085b88b210c02114b7bbb879690217d18099cdb826c6f40d751efb",
-      "size": 479368
+      "url": "dist/notification-center-0.31.3.vplugin",
+      "sha256": "2036e875fb9fd860b9f7031f3a7d5adf9c6279170cf45084eec6b47e295fa9e8",
+      "size": 383510
     },
     {
       "id": "prometheus",

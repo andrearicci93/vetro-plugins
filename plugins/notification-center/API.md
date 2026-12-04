@@ -41,6 +41,9 @@ JSON body. Only `message` is required.
 | `image2` | http/https URL, max 290 | none | A **second picture**, for example the logo of the away club: next to `image` on the card, the right icon of the bar (PNG). Same rules as `image`. |
 | `highlight` | `image` or `image2` | none | That logo fades in and out, in `glass` and `panel` with `overlayMotion` on, for example the club that scored. Check that `GET api` lists the feature `highlight`. |
 | `sourceTime` | milliseconds, ISO date and time, or `YYYY-MM-DD` | none | **When the source published** what is being told. The TV shows it before the message in its own local time: `🕒 14:30` today, `🕒 27/11 22:15` another day, `🕒 27/11` for a date alone. It counts in the 200 characters. An unreadable value is ignored. `GET recent` keeps `sourceTime` and `stamp` apart from the message. Check that `GET api` lists the feature `sourceTime`. |
+| `image3` | http/https URL, max 290 | none | A **third picture**, only for a `scene` (for example a competition logo). Same rules as `image`. |
+| `lane` | `bar` `corner` `panel` | `bar` | Where a `scene` goes (see "Scenes"). |
+| `scene` | object | none | A drawing of your own, made of boxes, texts and pictures, that the Shard draws over the picture without knowing what it is about. See "Scenes". |
 | `wallpaper` | http/https URL, max 290 | none | A darkened full-screen background behind the card. Can be combined with `image`. |
 | `seconds` | integer 5-300 | `30` | How long it may wait in the queue (always at least `duration` + 20). |
 | `open` | boolean | `true` | `false` only queues it, without launching the app or its service. |
@@ -110,6 +113,19 @@ rest_command:
     payload: '{"title":"{{ title }}","message":"{{ message }}","level":"{{ level | default(''info'') }}"}'
 ```
 
+## Scenes
+
+Check that `GET api` lists the features `scene`, `show` and `dismiss` (an older Notification Center ignores `scene` and shows `message` as a normal notification). A scene is **data the sender builds**: the hub only checks and draws it.
+
+A complete request is in `GET examples` (for instance the first one: `source`, `replace`, `lane`, `message`, `scene`).
+
+- **Format (version 1), strict:** an unknown key, a colour that is not 6 hex digits, a value outside its limit, an element outside the area or a scene over 4096 bytes refuses the **whole** request with `400 {"error":"scene refused: <reason>"}`; nothing is corrected. `area` {`w` 1-1920, `h` 1-1080, `anchor` `tl` `tr` `bl` `br` `bc` `tc` `cc` (`tl`), `margin` 0-200 (60)}; `opacity` 20-100 (55, backgrounds only); `hold` 0-3600 seconds (12; 0 = until dismissed; it fades in over 0.4 s and out over 0.8 s). `els`, at most 40, each with `x,y,w,h` whole pixels inside the area: `box` {`c`, optional `c2` (second colour, top to bottom), `r` corner radius 0-60, `edge` bright rim}, `text` {`c`, `s` 8-120, `v` 1-64 characters, `al` `l` `c` `r`}, `img` {`src` `image` `image2` or `image3`}. Any element may have `until` (0.5-3600 s, then it goes) and `anim` {`t` `pop` `bounce` `slide`, `d` 0.2-3 s, `n` 1-5, `at` 0-60 s, `amp`, `lift`, `from`, `dist`, `out`} (`d` x `n` at most 10 s, at most 12 animated); plain boxes and texts may have `pulse` {`c`, `p` 0.5-10 s, `n` 0.5-3600 s}. `GET api` gives the limits in `scene`.
+- **Lanes:** `bar` (bottom or top, centred), `corner` and `panel`. One scene at a time per lane; the next waits (at most 5, and as long as `ttl`), `priority: high` goes first, the same `replace` key of the same source replaces. While a `panel` is on screen the `bar` and the `corner` are put aside and come back. Quiet hours, the sender's switch, its key and its rate limit apply as to any notification.
+- **Pictures:** `image`, `image2`, `image3` are PNG addresses the Shard downloads (same rules and limits as `image`).
+- `mode` `glass`, `panel` and `overlay` are scenes the Shard builds itself in the `bar` and `panel` lanes; they behave as before. A request with a `scene` has `effective.mode` `scene` and is not in `GET notifications`; it is in `GET recent` (`mode: scene`).
+- `POST show` `{source, replace, seconds}`: shows again, for `seconds` (1-3600), the last scene that source sent with that `replace` key (`404` if there is none, `400` for a bad `seconds`). `POST dismiss` `{source, replace?}`: takes the scenes of that source (or only that `replace` key) off the screen and out of the waiting lists; answer `{ok, dismissed}`.
+- `GET examples`: made-up test scenes `{examples:[{name, body}], invalid:[{name, body, error}]}`; send each `body` to `POST notify` (the `invalid` ones must answer 400 with that `error`).
+
 ## What happened to it
 
 `GET api` lists `features: ["category","status","ttl","replace","policy"]`; an older Notification Center has no `features`.
@@ -163,6 +179,7 @@ A sound can be chosen with the header `Sound` (or the JSON field `sound`, and `v
 |---|---|
 | `GET api` | This API as JSON: fields, enums, limits, routes, version. |
 | `GET notifications` | `{lang, notifications:[{id,title,message,level,mode,duration,icon,image,image2,wallpaper,priority,svc,action,seconds}]}` (the active queue; `?js=1` for the script form used by the app). `priority` is `"high"` or `""`; `action` is `{label}` or `null` (the app id stays in the Shard); `svc: true` (banners only) means the banner service posts that banner, so the app screen must not post it again: the service reported in the last 10 minutes and has not said it failed (`post-failed` holds until it reports `posted`, `queue-failed` until it reads the queue). A banner it reported as posted stays `true`, one it could not post is `false`, and the open app screen then posts it; `seconds` is how long it still waits. |
+| `GET examples` | Test scenes with made-up data and scenes that must be refused (see "Scenes"). |
 | `GET recent` | `{recent:[{id,title,message,level,mode,duration,icon,image,image2,wallpaper,theme,priority,action,source,category,status,reason,sound,volume,at}]}` (the last 20 of the past hour, newest first; older ones are deleted, also from the TV's storage; also the held back and refused ones). `action` is the button label; `status` and `reason` are explained in "What happened to it"; `at` is the time in milliseconds. `count` appears on one that repeats were merged into, `suppressed: true` on one held by quiet hours. A refused request has only `id,title,message,level,source,category,status,reason,at`. |
 | `GET img?id=<id>[&kind=<kind>][&info=1]` | The picture of a queued notification: `image`, or with `kind` `image2` or `wallpaper`; `info=1` returns `{ok,type,bytes}` or `{ok:false,error}` (use it to check a URL). |
 | `POST service-report` | Used by the banner service (companion app 0.2.4 or newer) to say what happened: `{stage, node, fetch, webapis, postFunction, source?, count?, fresh?, fileError?, netError?, error?, returned?, id?}`. Only these fields are kept, as short text; the last 8 are in `GET status`. Anyone who can reach the Shard can call it, so treat the content as a hint. |
@@ -176,9 +193,9 @@ A sound can be chosen with the header `Sound` (or the JSON field `sound`, and `v
 | `GET apps` | `{apps:[{appId,name}]}`: the apps shown on the TV, for the app id of an action button (empty if Vetro does not answer). |
 | `GET export[?sounds=1][&keys=1]` | The setup of this Notification Center as **one JSON file** to copy to another TV: `{format:"notification-center-setup", formatVersion:1, shard, exportedAt, keysIncluded, settings, sources, webhooks, themes, sounds}`. By default it holds the settings, the sources (without their keys) and the webhooks; `sounds=1` adds your own sounds (WAV, base64, so the file is bigger) and `keys=1` adds the keys of the senders (keep that file private). Sent as a download (`notification-center-setup.json`). |
 | `POST import` | The body is a file made by `GET export`, as it is (up to 12 MB). The settings are replaced; sources and webhooks of the same name are replaced and the others are kept; sounds are added. A source keeps its key when the file has none. Every part goes through the same checks as the other routes, so a hand-made or damaged file cannot store anything invalid. Answer `{ok, imported:{settings,sources,webhooks,sounds,themes}, skipped:[...]}` (what could not be used is in `skipped`); `400` for a file that is not a setup file, `413` over 12 MB. |
-| `GET sounds` | `{sounds:[...], songs:[{name,title}], available, volume, delayMs, trace, last}`: the sounds a request can choose, the tunes of `POST play`, whether this Shard can play them (`exec` granted), the sound settings, when the last banner sound started (`trace`) and the result of the last attempt. |
-| `POST play` | `{sound, volume?}`: play one sound without a notification (answer `{ok:true,sound:"requested"}`, `400` for an unknown name, `429` if another sound was played less than 0.8 s ago). `{song:"rock"}` or `{song:"fate"}`: a goodie, about 10 seconds of a well-known tune (*We Will Rock You*, the start of Beethoven's 5th) made only of these sounds and recognised by the rhythm; one song at a time (`409` while one plays), `{song:"stop"}` stops it. |
-| `GET emoji` | The bundled emoji list (Unicode CLDR, MIT) used by the panel's icon picker. |
+| `GET sounds` | `{sounds:[...], available, volume, delayMs, trace, last}`: the sounds a request can choose, whether this Shard can play them (`exec` granted), the sound settings, when the last banner sound started (`trace`) and the result of the last attempt. |
+| `POST play` | `{sound, volume?}`: play one sound without a notification (answer `{ok:true,sound:"requested"}`, `400` for an unknown name, `429` if another sound was played less than 0.8 s ago). |
+| `GET emoji` | A short built-in list of about 60 common emoji for the panel's icon picker (same shape as before: `{source, groups, list}`). |
 
 ## Sources, quiet hours, grouping and webhooks
 
