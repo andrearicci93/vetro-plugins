@@ -26,7 +26,8 @@ a note if the TV is slow). It never turns anything off: every row only selects a
 
 **Options** (the Shard's page): which rows are on the card, their names and order, what the right side shows (port and
 `active`, only `active`, nothing), audio systems (soundbar, receiver), a `TV` row, ports with nothing plugged in,
-remembering CEC devices (on by default; **Forget** removes one), and the HDMI-port fallback (on by default; behind a
+remembering CEC devices (on by default, up to 20: the one learned or changed longest ago goes first; **Forget** removes
+one), and the HDMI-port fallback (on by default; behind a
 soundbar or a switch that port is the soundbar's, so a switch stays on its current input).
 
 **Limit:** the TV does not poll for CEC devices. It adds one when the device announces itself, so a device that slept
@@ -40,11 +41,17 @@ through the TV's start is missing from its list (and from Samsung's own Anynet+ 
   helper stops 15 s after the polling stops.
 - **Whole bus (optional)**: frames between other devices can be added from a separate CEC sniffer on the line that
   serves `GET /api/cec/log` (for example the ESP32 of [ugreen-switch-cec](https://github.com/sSpeaker/ugreen-switch-cec)).
-  Empty by default; nothing is contacted until you enter an address.
+  Empty by default; nothing is contacted until you enter an address, and only an `http://` address on the home network
+  is accepted: a private IPv4 address (10.x, 172.16-31.x, 192.168.x) or a `.local` name, with an optional port.
 - **Send**: a frame typed as hex (`08:8F` = the TV asks Playback 2 for its power status; several frames separated by
   `;`) is written to `/dev/micom-cec` as `[length][frame]` by Vetro's service (the device is mode 0666), and the TV's
   CEC chip puts it on the bus. The source address in the header is sent as typed. The page offers harmless examples per
   device (power status, OSD name, physical address, a key press and release).
+- The micom reports every sent frame on its read queue (`0xE0|n 99 <opcode> <status>`), so `hdmicec-service` also gets
+  the reports of frames sent from here. On the tested TV it ignored them: a frame sent 15 ms before the service's own
+  `<Set Stream Path>` (from **Open** on the card) got its report first (`99 8F 02`), the service went on to its own
+  report (`99 86 01`), and `ConnectToDevice` succeeded. It seems to match a report by its opcode, so sending the same
+  message the service is sending at that moment could be taken for its own.
 
 ## Permissions
 
@@ -71,14 +78,19 @@ Writing a frame to `/dev/micom-cec` needs no command: Vetro's service opens the 
 `cecspy.dll`, shipped gzip + base64 as `cecspy.dll.gz.b64`. CI rebuilds it and fails unless the payload, the bundle and
 the pin in `index.js` match. The Shard checks the SHA-256 again before it writes the DLL to its folder.
 
-- `cecspy.dll` SHA-256: `1780517d275139726893c5aafea720298269dd2b21dde4ca0d90222bdd52140a`
+- `cecspy.dll` SHA-256: `2c46f0f8bd08f920c88698297d0ef2a5d8f09da0d96d2ceded202077527ecfb7`
 - What it does as root: attaches with `ptrace` (`PTRACE_SEIZE`) to the threads of `hdmicec-service`, stops them only at
   system calls, and prints the bytes of every `read`/`write` on its `/dev/micom-cec` descriptor. It reads registers and
   memory (`PTRACE_GETREGS`, `PTRACE_PEEKDATA`), never writes them, never writes to the device, and opens no network
-  connection. It detaches after 3600 s, 15 s after the keepalive file stops changing, or on SIGTERM; if it dies the
-  kernel detaches it and the service runs on.
+  connection. Its loop blocks in `waitpid` and runs only when a thread of the service stops; a watchdog thread checks
+  the keepalive and the deadline once a second and, to end the run, sends the service a `SIGCONT` (harmless: the
+  service is not stopped) so the loop wakes at once; that signal is not passed on. It detaches after 3600 s, 15 s after
+  the keepalive file stops changing, or on SIGTERM; if it dies the kernel detaches it and the service runs on.
 - Why ptrace: the micom driver keeps a single read queue and wakes one reader, so a second reader of `/dev/micom-cec`
-  would take frames away from the TV.
+  would take frames away from the TV. The log shows what `hdmicec-service` reads and writes on its descriptor: on the
+  tested TV it is the only process that holds `/dev/micom-cec`, and `libhdmi-cec-impl-sec.so` (its backend) the only
+  library that names it. Firmware where another component also reads the device (some list `libbm-nodemanager`) would
+  show only the service's share.
 - `--check-platform` refuses anything but 32-bit little-endian ARM (the register layout is ARM EABI); `--self-test`
   checks the system-call decoding.
 
@@ -105,8 +117,16 @@ Shield and a PS5 behind an HDMI switch behind a Samsung soundbar on HDMI 3:
 - cecspy following `hdmicec-service` for 20–30 s at a time: every frame matched an independent bus sniffer, the service
   kept working, and the helper detached by itself. Raw frames written to `/dev/micom-cec` went on the bus, including one
   with another source address.
-- This bundle (0.7.1) installed from a file: the Shard wrote `cecspy.dll` with the pinned SHA-256, `--check-platform` and
+- This bundle (0.7.2) installed from a file: the Shard wrote `cecspy.dll` with the pinned SHA-256, `--check-platform` and
   `--self-test` passed on the TV's runtime, and after the keepalive stopped the helper detached (`TracerPid` back to 0).
 - On the TV: the **Inputs** card in the Control center opened the Shield and the PS5, and its HDMI 1 row switched to
   HDMI 1; on the page, **Send a frame** put the frame on the bus with its reply in the log, and **Start log** /
   **Stop log** started and stopped the helper.
+- A 10-minute log run (0.7.2, `CLK_TCK` 250; CPU per minute from `/proc/<pid>/stat`):
+  - `hdmicec-service`: 2 ticks a minute without the log, 19–34 with it (about 0.1–0.2 % of one core);
+  - cecspy: 44–66 ticks a minute (about 0.3–0.4 %), 202 in its first minute (.NET start);
+  - `GetDeviceCount` round trip: 21–31 ms without the log, 21–43 ms (mostly 29–36) with it;
+  - **Stop log**, closing the tab (the page sends a stop on `pagehide`) and a keepalive left to go stale (no stop at all,
+    detached after 16 s) each ended with `TracerPid` 0 on all 9 threads of `hdmicec-service`.
+  - The card while the log ran: OK on the PS5 made the TV send `<Set Stream Path>`, and the PS5 was the active source
+    0.34 s later.

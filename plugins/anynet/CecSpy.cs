@@ -27,6 +27,7 @@ static class Libc
     [DllImport("libc.so.6", SetLastError = true)] public static extern int ptrace(int request, int pid, IntPtr addr, out uint data);
     [DllImport("libc.so.6", SetLastError = true)] public static extern int waitpid(int pid, out int status, int options);
     [DllImport("libc.so.6", SetLastError = true)] public static extern int readlink(string path, byte[] buf, int size);
+    [DllImport("libc.so.6", SetLastError = true)] public static extern int kill(int pid, int sig);
 }
 
 static class CecSpy
@@ -35,12 +36,13 @@ static class CecSpy
     const int PTRACE_GETEVENTMSG = 0x4201, PTRACE_SEIZE = 0x4206, PTRACE_INTERRUPT = 0x4207;
     const int PTRACE_O_TRACESYSGOOD = 1, PTRACE_O_TRACECLONE = 8;
     const int PTRACE_EVENT_CLONE = 3, PTRACE_EVENT_STOP = 128;
-    const int WNOHANG = 1, __WALL = 0x40000000;
+    const int __WALL = 0x40000000, EINTR = 4, SIGTRAP = 5, SIGCONT = 18;
     const int SYS_READ = 3, SYS_WRITE = 4;          // ARM EABI
     const int MAX_DUMP = 64;
     const string SERVICE = "hdmicec-service", DEVICE = "/dev/micom-cec";
 
     static volatile bool stopRequested;
+    static volatile int servicePid;
     static readonly ManualResetEventSlim finished = new ManualResetEventSlim(false);
 
     static int Main(string[] args)
@@ -89,8 +91,9 @@ static class CecSpy
         int cecFd = FindFd(pid, DEVICE);
         if (cecFd < 0) { Console.WriteLine("# " + SERVICE + " has no " + DEVICE + " open"); return 1; }
 
-        Console.CancelKeyPress += (s, e) => { e.Cancel = true; stopRequested = true; };
-        AppDomain.CurrentDomain.ProcessExit += (s, e) => { stopRequested = true; finished.Wait(5000); };
+        servicePid = pid;
+        Console.CancelKeyPress += (s, e) => { e.Cancel = true; RequestStop(); };
+        AppDomain.CurrentDomain.ProcessExit += (s, e) => { RequestStop(); finished.Wait(5000); };
 
         var threads = new Dictionary<int, Thread_>();
         foreach (var dir in Directory.GetDirectories("/proc/" + pid + "/task"))
@@ -108,28 +111,39 @@ static class CecSpy
         Console.WriteLine("# " + SERVICE + " pid " + pid + ", fd " + cecFd + ", " + threads.Count + " threads, at most " + seconds + " s");
         Console.Out.Flush();
 
-        DateTime deadline = DateTime.UtcNow.AddSeconds(seconds), nextCheck = DateTime.UtcNow;
+        // The deadline and the keepalive are checked once a second by a watchdog thread; the loop below blocks in waitpid
+        // and runs only when a thread of the service stops. All ptrace requests stay on this thread (the tracer).
+        DateTime deadline = DateTime.UtcNow.AddSeconds(seconds);
+        var watchdog = new Thread(() =>
+        {
+            while (!stopRequested)
+            {
+                Thread.Sleep(1000);
+                bool stale;
+                try { stale = DateTime.UtcNow - File.GetLastWriteTimeUtc(keepalive) > TimeSpan.FromSeconds(15); }
+                catch { stale = true; }
+                if (stale || DateTime.UtcNow > deadline) RequestStop();
+            }
+        }) { IsBackground = true, Name = "watchdog" };
+        watchdog.Start();
         bool interruptSent = false;
         var regs = new int[18];
 
         while (AnyAttached(threads))
         {
-            if (DateTime.UtcNow >= nextCheck)
-            {
-                nextCheck = DateTime.UtcNow.AddSeconds(1);
-                try { if (DateTime.UtcNow - File.GetLastWriteTimeUtc(keepalive) > TimeSpan.FromSeconds(15)) stopRequested = true; }
-                catch { stopRequested = true; }
-            }
-            if (!interruptSent && (stopRequested || DateTime.UtcNow > deadline))
+            if (!interruptSent && stopRequested)
             {
                 // Every thread is stopped so it can be detached (PTRACE_DETACH needs a ptrace-stop).
                 foreach (var kv in threads) if (kv.Value.Attached) Libc.ptrace(PTRACE_INTERRUPT, kv.Key, IntPtr.Zero, IntPtr.Zero);
                 interruptSent = true;
             }
 
-            int t = Libc.waitpid(-1, out int status, WNOHANG | __WALL);
-            if (t == 0) { Thread.Sleep(2); continue; }
-            if (t < 0) break;
+            int t = Libc.waitpid(-1, out int status, __WALL);
+            if (t < 0)
+            {
+                if (Marshal.GetLastWin32Error() == EINTR) continue;
+                break;
+            }
             if (!threads.TryGetValue(t, out var th)) th = threads[t] = new Thread_();
 
             if ((status & 0x7f) != 0x7f) { th.Attached = false; continue; }   // the thread exited or was killed
@@ -137,7 +151,8 @@ static class CecSpy
 
             if (interruptSent)
             {
-                int pass = (sig == 0x85 || sig == 5 || ev != 0) ? 0 : sig;
+                // Our own wake-up SIGCONT is not passed on; any other pending signal is.
+                int pass = (sig == 0x85 || sig == SIGTRAP || sig == SIGCONT || ev != 0) ? 0 : sig;
                 Libc.ptrace(PTRACE_DETACH, t, IntPtr.Zero, (IntPtr)pass);
                 th.Attached = false;
                 continue;
@@ -157,7 +172,8 @@ static class CecSpy
                 Libc.ptrace(PTRACE_GETEVENTMSG, t, IntPtr.Zero, out uint child);
                 if (!threads.ContainsKey((int)child)) threads[(int)child] = new Thread_();
             }
-            else if (ev == PTRACE_EVENT_STOP || (sig == 5 && ev != 0)) { /* interrupt or event stop */ }
+            else if (ev == PTRACE_EVENT_STOP || (sig == SIGTRAP && ev != 0)) { /* interrupt or event stop */ }
+            else if (sig == SIGCONT && stopRequested) { /* our wake-up: swallowed, the next turn detaches */ }
             else resumeSig = sig;       // a real signal for the service: deliver it
 
             Libc.ptrace(PTRACE_SYSCALL, t, IntPtr.Zero, (IntPtr)resumeSig);
@@ -166,6 +182,15 @@ static class CecSpy
         Console.Out.Flush();
         finished.Set();
         return 0;
+    }
+
+    // Ends the run: the flag, then a SIGCONT to the service (harmless: it is not stopped) so the tracer's blocking waitpid
+    // returns at once and the loop detaches every thread.
+    static void RequestStop()
+    {
+        if (stopRequested) return;
+        stopRequested = true;
+        if (servicePid > 0) Libc.kill(servicePid, SIGCONT);
     }
 
     static bool AnyAttached(Dictionary<int, Thread_> threads)

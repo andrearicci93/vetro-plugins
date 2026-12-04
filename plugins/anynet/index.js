@@ -25,6 +25,7 @@ var CACHE = '/opt/usr/home/owner/apps_rw/com.samsung.tv.csfs/data/.sourceCache';
 var CACHE_ALT = '/opt/usr/home/owner/apps_rw/com.samsung.tv.home.media/data/.sourceCache';
 var MICOM_CEC = '/dev/micom-cec';
 var MAX_DEVICES = 10;
+var MAX_KNOWN = 20;          // remembered CEC devices; the one learned or changed longest ago goes first
 var CARD_BUDGET_MS = 2500;   // Vetro gives card() 3 s
 var FRESH_MS = 4000;
 var NO_DEVICE = 15;          // CEC logical address "unregistered": nothing CEC on that port
@@ -32,7 +33,7 @@ var MAX_LOG = 2 * 1024 * 1024;
 var MAX_READ = 256 * 1024;
 var DEFAULT_BUS = '';        // a whole-bus CEC sniffer is optional: none unless the user enters one
 // SHA-256 of cecspy.dll as CecSpy.cs builds to (scripts/build-anynet-helper.cjs --check compares it with the rebuild).
-var CECSPY_SHA256 = '1780517d275139726893c5aafea720298269dd2b21dde4ca0d90222bdd52140a';
+var CECSPY_SHA256 = '2c46f0f8bd08f920c88698297d0ef2a5d8f09da0d96d2ceded202077527ecfb7';
 var MAX_BUS = 2000;
 // Samsung's device type names (GetDeviceType) -> CEC logical address, to name addresses in the log.
 var TYPE_LA = { TV: 0, RECORDING_DEVICE1: 1, RECORDING_DEVICE2: 2, TUNER1: 3, PLAYBACK_DEVICE1: 4, AUDIO_SYSTEM: 5, TUNER2: 6,
@@ -129,6 +130,34 @@ function directPorts(l, cecPorts, showAll) {
     return out;
 }
 
+// A CEC sniffer address: http:// with a private IPv4 address (10/8, 172.16/12, 192.168/16) or a .local name, and an
+// optional port. Returns the address without a trailing slash, '' for none, or null when it is not allowed: the TV only
+// ever polls a device on the home network.
+function snifferAddress(text) {
+    var u = String(text == null ? '' : text).trim().replace(/\/+$/, '');
+    if (!u) return '';
+    var m = /^http:\/\/([A-Za-z0-9.\-]+)(?::(\d{1,5}))?$/.exec(u);
+    if (!m || (m[2] && (+m[2] < 1 || +m[2] > 65535))) return null;
+    var host = m[1].toLowerCase(), ip = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (ip) {
+        var a = ip.slice(1).map(Number);
+        if (a.some(function (x) { return x > 255; })) return null;
+        if (a[0] === 10 || (a[0] === 172 && a[1] >= 16 && a[1] <= 31) || (a[0] === 192 && a[1] === 168)) return u;
+        return null;
+    }
+    return /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+local$/.test(host) ? u : null;
+}
+
+// The max newest entries of a { key: { at } } map (at = when it was learned or last changed).
+function keepNewest(map, max) {
+    var keys = Object.keys(map);
+    if (keys.length <= max) return map;
+    keys.sort(function (a, b) { return (map[b].at || 0) - (map[a].at || 0); });
+    var out = {};
+    keys.slice(0, max).forEach(function (k) { out[k] = map[k]; });
+    return out;
+}
+
 // "08:8F", "08 8f", "088f" -> [0x08, 0x8F]; null when it is not 1-16 bytes of hex.
 function parseFrame(text) {
     var t = String(text || '').replace(/[\s:,-]/g, '');
@@ -180,12 +209,14 @@ module.exports = function (ctx) {
         if (!cfg.remember) return;
         var known = {}, changed = false;
         Object.keys(cfg.known).forEach(function (k) { known[k] = cfg.known[k]; });
+        var now = Date.now();
         l.devices.forEach(function (d) {
             if (/^TV\b/.test(d.type)) return;
             var k = 'cec:' + d.name, old = known[k];
-            if (!old || old.type !== d.type || old.port !== d.port) { known[k] = { name: d.name, type: d.type, port: d.port }; changed = true; }
+            if (!old || old.type !== d.type || old.port !== d.port) { known[k] = { name: d.name, type: d.type, port: d.port, at: now }; changed = true; }
         });
-        if (!changed || Object.keys(known).length > 20) return;
+        if (!changed) return;
+        known = keepNewest(known, MAX_KNOWN);
         var c = ctx.config.get() || {};
         c.known = known;
         ctx.config.set(c);
@@ -407,7 +438,7 @@ module.exports = function (ctx) {
 
     // Reads the CEC sniffer's recent frames once; new ones go to bus.entries. Resolves when done, never rejects.
     function fetchBus() {
-        if (!cfg.bus) return Promise.resolve();
+        if (!cfg.bus || snifferAddress(cfg.bus) === null) return Promise.resolve();
         if (bus.fetching) return bus.fetching;
         bus.fetching = new Promise(function (resolve) {
             var finished = false;
@@ -618,8 +649,8 @@ module.exports = function (ctx) {
                     if (typeof b.forget === 'string' && c.known && c.known[b.forget]) delete c.known[b.forget];
                     if (b.remember === false) c.known = {};
                     if (typeof b.bus === 'string') {
-                        var u = b.bus.trim().replace(/\/+$/, '');
-                        if (u && !/^http:\/\/[A-Za-z0-9.\-]+(:\d{1,5})?$/.test(u)) throw new Error('CEC sniffer address must look like http://192.168.1.50 or http://name:port');
+                        var u = snifferAddress(b.bus);
+                        if (u === null) throw new Error('CEC sniffer: http:// with a private address (10.x, 172.16-31.x, 192.168.x) or a .local name, and an optional port');
                         c.bus = u;
                     }
                     if (Array.isArray(b.hide)) c.hide = b.hide.filter(function (s) { return typeof s === 'string' && s.length <= 48; }).slice(0, 30);
@@ -691,3 +722,7 @@ module.exports = function (ctx) {
         }
     };
 };
+
+// Pure helpers, for tests/anynet.test.cjs.
+module.exports.internals = { parseIs: parseIs, parseIi: parseIi, parseSiii: parseSiii, parseList: parseList, directPorts: directPorts,
+    parseFrame: parseFrame, snifferAddress: snifferAddress, keepNewest: keepNewest };
