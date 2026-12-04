@@ -44,7 +44,11 @@ async function withShard(fn, options) {
     const s = start(options);
     try { await fn(s.shard, s.commands, s.dir); } finally { if (s.shard.stop) s.shard.stop(); }
 }
-const jobLines = dir => fs.readFileSync(path.join(dir, 'job.txt'), 'utf8').split('\n');
+// 0.31.0: the helper reads one job.json with the scene of each lane (bar, corner, panel); the built-in looks (glass, panel) are scenes the hub builds.
+const jobJson = dir => JSON.parse(fs.readFileSync(path.join(dir, 'job.json'), 'utf8'));
+const barOf = dir => jobJson(dir).lanes.bar;
+const texts = lane => lane.scene.els.filter(e => e.t === 'text').map(e => e.v);
+const pics = lane => lane.scene.els.filter(e => e.t === 'img');
 // A 1x1 PNG (8-bit RGBA), made here so the test needs no file.
 function tinyPng() {
     const crcTable = [];
@@ -54,7 +58,7 @@ function tinyPng() {
     const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4); ihdr[8] = 8; ihdr[9] = 6;
     return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.from([0, 255, 0, 0, 255]))), chunk('IEND', Buffer.alloc(0))]);
 }
-const COMMAND = /^P=[^ ]+\/pid; if \[ -f \$P \] && grep -q ncoverlay \/proc\/\$\(cat \$P\)\/cmdline 2>\/dev\/null; then kill \$\(cat \$P\) 2>\/dev\/null; fi; \( dotnet [^ ;&|`$"']+\/ncoverlay\.dll --file [^ ;&|`$"']+\/job\.txt >\/dev\/null 2>&1 & echo \$! > \$P \); echo started$/;
+const COMMAND = /^P=[^ ]+\/pid; if \[ -f \$P \] && grep -q scenes \/proc\/\$\(cat \$P\)\/cmdline 2>\/dev\/null && ! \[ \$P -ot [^ ]+\/ncoverlay\.dll \]; then echo running; else if \[ -f \$P \] && grep -q scenes \/proc\/\$\(cat \$P\)\/cmdline 2>\/dev\/null; then kill \$\(cat \$P\); sleep 1; fi; \( dotnet [^ ;&|`$"']+\/ncoverlay\.dll --scenes [^ ;&|`$"']+\/job\.json >\/dev\/null 2>&1 & echo \$! > \$P \); echo started; fi$/;
 
 test('mode overlay is a known mode in rules and in the self-description', async () => {
     assert.ok(rules.MODES.overlay);
@@ -78,7 +82,13 @@ test('an overlay unpacks the helper, writes the job file and runs one fixed comm
     const shipped = zlib.gunzipSync(Buffer.from(fs.readFileSync(path.join(folder, 'overlay', 'ncoverlay.dll.b64'), 'ascii'), 'base64'));
     assert.equal(fs.statSync(path.join(dir, 'ncoverlay.dll')).size, shipped.length);
     assert.match(fs.readFileSync(path.join(dir, 'ncoverlay.runtimeconfig.json'), 'utf8'), /netcoreapp3\.1/);
-    assert.deepEqual(jobLines(dir).slice(0, 6), ['Doorbell', 'Someone is at the door', 'ffb020', '12', '88', '']);
+    const bar = barOf(dir), stripe = bar.scene.els[1];
+    assert.deepEqual(texts(bar), ['Doorbell', 'Someone is at the door']);
+    assert.equal(stripe.c, 'ffb020');   // the colour of the level
+    assert.deepEqual([bar.scene.opacity, bar.scene.hold, bar.scene.area.anchor, bar.scene.area.w], [88, 12, 'bc', 1600]);
+    assert.deepEqual([bar.fx.delay, bar.fx.in, bar.fx.out, bar.fx.leave, bar.fx.slide, bar.fx.from], [0.6, 0.6, 0.4, 11.6, 90, 'b'], 'the motion of the old helper');
+    assert.equal(bar.fx.run.c, 'ffb020');
+    assert.equal(jobJson(dir).cmd, 'show');
 }));
 
 test('an overlay never goes through the queue the app and the banner service read, but is recorded', () => withShard(async s => {
@@ -96,10 +106,11 @@ test('hostile text only ever lands in the job file, never in the command', () =>
     assert.equal(commands.length, 1);
     assert.match(commands[0], COMMAND);
     assert.ok(!commands[0].includes('pwned'));
-    const lines = jobLines(dir);
-    assert.ok(lines[0].includes('pwned'));
-    assert.ok(lines[1].includes('second line'));   // a newline in a value cannot add a job line: it became a space
-    assert.equal(lines.length, 12);                // eleven values and the final newline
+    const bar = barOf(dir), all = texts(bar).join('|');
+    assert.ok(all.includes('pwned'));
+    assert.ok(all.includes('second line'));   // the newline became a space: no control character reaches the helper
+    bar.scene.els.forEach(e => { if (e.t === 'text') assert.ok(!/[\x00-\x1f]/.test(e.v)); });
+    assert.equal(fs.readFileSync(path.join(dir, 'job.json'), 'utf8').split('\n').length, 2);   // one JSON line and the final newline
 }));
 
 // Serves the same PNG for every path ending in .png and for app icons, and a GIF for the rest; remembers what was asked.
@@ -118,17 +129,17 @@ test('image and image2 are the left and right icons of the bar', () => withPictu
     await call(s, 'POST', 'notify', {message: 'home v away', mode: 'overlay', image: base + '/home.png', image2: base + '/away.png', group: false});
     await wait(300);
     assert.equal(commands.length, 1, 'one bar, started when both pictures are there');
-    assert.ok(jobLines(dir)[5].endsWith('/icon.png'));
-    assert.ok(jobLines(dir)[6].endsWith('/icon2.png'));
-    assert.deepEqual(fs.readFileSync(path.join(dir, 'icon2.png')), png);
+    assert.ok(barOf(dir).images.image.endsWith('/bar-1.png'));
+    assert.ok(barOf(dir).images.image2.endsWith('/bar-2.png'));
+    assert.deepEqual(pics(barOf(dir)).map(e => e.src), ['image', 'image2']);
+    assert.deepEqual(fs.readFileSync(path.join(dir, 'bar-2.png')), png);
     await call(s, 'POST', 'notify', {message: 'away only', mode: 'overlay', image2: base + '/away.png', group: false});
     await wait(300);
-    assert.equal(jobLines(dir)[5], '');
-    assert.ok(jobLines(dir)[6].endsWith('/icon2.png'));
+    assert.deepEqual(Object.keys(barOf(dir).images), ['image2']);
+    assert.deepEqual(pics(barOf(dir)).map(e => e.src), ['image2']);
     await call(s, 'POST', 'notify', {message: 'one is not a png', mode: 'overlay', image: base + '/home.png', image2: base + '/away.gif', group: false});
     await wait(300);
-    assert.ok(jobLines(dir)[5].endsWith('/icon.png'));
-    assert.equal(jobLines(dir)[6], '');
+    assert.deepEqual(Object.keys(barOf(dir).images), ['image']);
     assert.equal(commands.length, 3);
     commands.forEach(c => assert.match(c, COMMAND));
 })));
@@ -195,7 +206,7 @@ test('overlayOpacity is a setting (20-100) and goes into the job file', () => wi
     assert.equal((await call(s, 'POST', 'settings', {overlayOpacity: 40})).json.settings.overlayOpacity, 40);
     await call(s, 'POST', 'notify', {message: 'a', mode: 'overlay'});
     await wait(30);
-    assert.equal(jobLines(dir)[4], '40');
+    assert.equal(barOf(dir).scene.opacity, 40);
     // like the other settings: below 20 the previous value stays, above 100 it becomes 100
     assert.equal((await call(s, 'POST', 'settings', {overlayOpacity: 5})).json.settings.overlayOpacity, 40);
     assert.equal((await call(s, 'POST', 'settings', {overlayOpacity: 500})).json.settings.overlayOpacity, 100);
@@ -243,12 +254,12 @@ test('a PNG image becomes the icon; anything else is ignored and the bar still s
             await call(s, 'POST', 'notify', {message: 'with icon', mode: 'overlay', image: base + '/icon.png', group: false});
             await wait(300);
             assert.equal(commands.length, 1);
-            assert.ok(jobLines(dir)[5].endsWith('icon.png'));
-            assert.deepEqual(fs.readFileSync(path.join(dir, 'icon.png')), png);
+            assert.ok(barOf(dir).images.image.endsWith('bar-1.png'));
+            assert.deepEqual(fs.readFileSync(path.join(dir, 'bar-1.png')), png);
             await call(s, 'POST', 'notify', {message: 'gif icon', mode: 'overlay', image: base + '/other.gif', group: false});
             await wait(300);
             assert.equal(commands.length, 2);
-            assert.equal(jobLines(dir)[5], '');
+            assert.deepEqual(barOf(dir).images, {});
         });
     } finally { server.close(); }
 });
@@ -265,8 +276,8 @@ test('app: the icon of an installed app (served by Vetro) becomes the picture; o
             await call(s, 'POST', 'notify', {message: 'from an app', mode: 'overlay', app: '9Ur5IzDKqV.TizenYouTube', group: false});
             await wait(300);
             assert.deepEqual(asked, ['/apps/icon?appId=9Ur5IzDKqV.TizenYouTube']);
-            assert.ok(jobLines(dir)[5].endsWith('icon.png'));
-            assert.deepEqual(fs.readFileSync(path.join(dir, 'icon.png')), png);
+            assert.ok(barOf(dir).images.image.endsWith('bar-1.png'));
+            assert.deepEqual(fs.readFileSync(path.join(dir, 'bar-1.png')), png);
             // not a plain id: nothing is asked of Vetro and the bar still shows, without an icon
             asked.length = 0;
             await call(s, 'POST', 'notify', {message: 'bad app', mode: 'overlay', app: '../x?y=1&z', group: false});
@@ -274,16 +285,23 @@ test('app: the icon of an installed app (served by Vetro) becomes the picture; o
             await wait(200);
             assert.deepEqual(asked, []);
             assert.equal(commands.length, 3);
-            assert.equal(jobLines(dir)[5], '');
+            assert.deepEqual(barOf(dir).images, {});
         }, {vetro: {host: '127.0.0.1', port: vetro.address().port}});
     } finally { vetro.close(); }
 });
 
 test('the helper source is shipped next to the compiled helper', () => {
-    const src = fs.readFileSync(path.join(folder, 'overlay', 'Overlay.cs'), 'utf8');
-    assert.match(src, /--file/);
+    const files = ['Draw.cs', 'Scene.cs', 'Png.cs'], src = files.map(f => fs.readFileSync(path.join(folder, 'overlay', f), 'utf8')).join('\n');
+    assert.match(src, /--scenes/);
+    assert.ok(!fs.existsSync(path.join(folder, 'overlay', 'Overlay.cs')), 'the old one-bar-per-process helper is gone');
     assert.ok(fs.statSync(path.join(folder, 'overlay', 'ncoverlay.dll.b64')).size > 1000);
-    assert.ok(!/Process\.Start|System\.Net|Socket/.test(src), 'the helper starts no processes and opens no sockets');
+    assert.ok(!/System\.Net|Socket/.test(src), 'the helper opens no sockets');
+    // the one process it starts is the TV's gst-launch-1.0 for a video: a fixed path, an argument list (no shell), and only the address and the size come from the scene
+    assert.equal((src.match(/Process\.Start/g) || []).length, 1, 'one place starts a process');
+    assert.match(src, /ProcessStartInfo\("\/usr\/bin\/gst-launch-1\.0"\)/);
+    assert.match(src, /UseShellExecute = false/);
+    assert.ok(!/UseShellExecute = true|\/bin\/sh|\/bin\/bash|bash -c|sh -c|\.Arguments\b/.test(src), 'no shell and no argument string');
+    assert.match(src, /ArgumentList\.Add/);
 });
 
 test('bannerAsOverlay is off by default and a banner stays a banner', () => withShard(async s => {
@@ -304,7 +322,7 @@ test('bannerAsOverlay draws the bar for banner and for no mode, and leaves both 
     await wait(30);
     assert.equal(commands.length, 3);
     commands.forEach(c => assert.match(c, COMMAND));
-    assert.equal(jobLines(dir)[1], 'to the bar');
+    assert.ok(texts(barOf(dir)).includes('to the bar'));
     assert.equal((await call(s, 'GET', 'notifications')).json.notifications.length, 0);
     for (const mode of ['both', 'full']) {
         await call(s, 'POST', 'notify', {message: mode, mode, open: false});
@@ -338,7 +356,8 @@ test('the bar settings: animated at the bottom by default, position, motion and 
     assert.deepEqual([d.overlayPosition, d.overlayMotion, d.overlayDuration], ['bottom', true, 8]);
     await call(s, 'POST', 'notify', {message: 'a', mode: 'overlay'});
     await wait(30);
-    assert.deepEqual([jobLines(dir)[3]].concat(jobLines(dir).slice(7, 9)), ['8', '1', 'bottom']);
+    let sc = barOf(dir).scene;
+    assert.deepEqual([sc.hold, sc.area.anchor, barOf(dir).fx.slide, barOf(dir).fx.leave], [8, 'bc', 90, 7.6]);   // 8 s on screen, leaving over the last 0.4 s
     const n = (await call(s, 'POST', 'settings', {overlayPosition: 'top', overlayMotion: false, overlayDuration: 15})).json.settings;
     assert.deepEqual([n.overlayPosition, n.overlayMotion, n.overlayDuration], ['top', false, 15]);
     // another setting leaves them as they are
@@ -346,7 +365,8 @@ test('the bar settings: animated at the bottom by default, position, motion and 
     const r = await call(s, 'POST', 'notify', {message: 'b', mode: 'overlay', group: false});
     assert.equal(r.json.effective.duration, 15);
     await wait(30);
-    assert.deepEqual([jobLines(dir)[3]].concat(jobLines(dir).slice(7, 9)), ['15', '0', 'top']);
+    sc = barOf(dir).scene;
+    assert.deepEqual([sc.hold, sc.area.anchor, barOf(dir).fx.slide, barOf(dir).fx.in, barOf(dir).fx.run], [15, 'tc', 0, 0, undefined]);   // still: no slide, no fade, no running light
     // a duration of the request wins, and the other modes keep their own default
     assert.equal((await call(s, 'POST', 'notify', {message: 'c', mode: 'overlay', duration: 3, group: false})).json.effective.duration, 3);
     assert.equal((await call(s, 'POST', 'notify', {message: 'card', mode: 'full', open: false})).json.effective.duration, 8);
@@ -359,10 +379,11 @@ test('the bar settings are cleaned', () => {
     assert.deepEqual([kept.overlayPosition, kept.overlayMotion, kept.overlayDuration], ['top', false, 20]);
 });
 
-test('the helper keeps a still bar for a TV where the animator cannot run', () => {
-    const src = fs.readFileSync(path.join(folder, 'overlay', 'Overlay.cs'), 'utf8');
-    assert.match(src, /EntryPointNotFoundException/);
-    assert.match(src, /SettleCb/);
+test('the helper keeps working with one window per lane, made when first used, and cuts every picture to the area', () => {
+    const src = fs.readFileSync(path.join(folder, 'overlay', 'Draw.cs'), 'utf8');
+    assert.match(src, /MakeWindow/);
+    assert.match(src, /wm\.policy\.win\.user\.geometry/);
+    assert.match(src, /ecore_timer_interval_set/);   // wakes up every 0.5 s when nothing moves
 });
 
 
@@ -372,7 +393,9 @@ test('overlay is drawn as the glass bar; the job file says the look', () => with
         assert.equal(r.json.effective.mode, mode);
         assert.equal(r.json.effective.duration, 8);
         await wait(30);
-        assert.equal(jobLines(dir)[9], look, mode);
+        const lane = jobJson(dir).lanes[look === 'panel' ? 'panel' : 'bar'];
+        assert.ok(lane, mode);
+        assert.equal(lane.scene.area.anchor, look === 'panel' ? 'cc' : 'bc', mode);
     }
     assert.deepEqual((await call(s, 'GET', 'notifications')).json.notifications, [], 'none of them goes to the app or the banner service');
 }));
@@ -406,15 +429,16 @@ test('the new look settings are cleaned, and are glass and off by default', () =
     assert.deepEqual([kept.defaultMode, kept.bannerImageAsBar], ['panel', false]);
 });
 
-test('highlight names one of the two logos and goes into the job file and the log', () => withShard(async (s, commands, dir) => {
+test('highlight names one of the two logos: it swells in the helper (fx.glow) and is kept in the log', () => withPictures((base) => withShard(async (s, commands, dir) => {
     for (const [sent, kept] of [['image2', 'image2'], ['image', 'image'], ['left', ''], [{toString: 1}, '']]) {
-        await call(s, 'POST', 'notify', {message: 'goal', mode: 'glass', highlight: sent, group: false, replace: 'one'});
-        await wait(30);
-        assert.equal(jobLines(dir)[10], kept);
+        await call(s, 'POST', 'notify', {message: 'goal', mode: 'glass', highlight: sent, group: false, replace: 'one', image: base + '/a.png', image2: base + '/b.png'});
+        await wait(300);
+        const lane = barOf(dir);
+        assert.deepEqual(kept ? [lane.scene.els[lane.fx.glow].src] : [lane.fx.glow], kept ? [kept] : [undefined]);   // the logo that blinks
         assert.equal((await recentOne(s)).highlight, kept);
     }
     assert.ok((await call(s, 'GET', 'api')).json.features.includes('highlight'));
-}));
+})));
 
 test('a request without a look is the glass bar by default, and the banner when the helper cannot run', async () => {
     const send = expected => async s => assert.equal((await call(s, 'POST', 'notify', {message: 'm', open: false})).json.effective.mode, expected);

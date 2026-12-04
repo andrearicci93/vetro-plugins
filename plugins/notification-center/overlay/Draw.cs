@@ -42,9 +42,68 @@ internal static partial class NcOverlay
     [DllImport(Ecore)] private static extern double ecore_time_get();
     [DllImport("libc.so.6")] private static extern int setenv(string name, string value, int overwrite);
     [DllImport("libc.so.6")] private static extern uint getuid();
+    internal sealed class Cam
+    {
+        public IntPtr Mem;
+        public volatile int Frames;
+        public volatile bool Fresh, Dead, Halted;
+        public int Seen; public double SeenAt;
+        public string Why = "";
+        public static readonly object FrameLock = new object();
+        private System.Diagnostics.Process _p;
+        private System.Threading.Thread _reader, _err;
+        public void Start(string url, int w, int h, double now)
+        {
+            SeenAt = now;
+            Mem = Marshal.AllocHGlobal(w * h * 4);
+            for (int i = 0; i < w * h; i++) Marshal.WriteInt32(Mem, i * 4, unchecked((int)0xff000000));
+            try
+            {
+                System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo("/usr/bin/gst-launch-1.0") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+                foreach (string a in GstArgs(url, w, h)) psi.ArgumentList.Add(a);
+                _p = System.Diagnostics.Process.Start(psi);
+            }
+            catch (Exception ex) { Dead = true; Why = ex.GetType().Name; return; }
+            System.Diagnostics.Process p = _p;
+            _reader = new System.Threading.Thread(delegate ()
+            {
+                try
+                {
+                    Stream s = p.StandardOutput.BaseStream;
+                    byte[] buf = new byte[w * h * 4];
+                    while (!Halted)
+                    {
+                        int got = 0;
+                        while (got < buf.Length) { int n = s.Read(buf, got, buf.Length - got); if (n <= 0) { Dead = true; return; } got += n; }
+                        lock (FrameLock) { if (Halted) return; Marshal.Copy(buf, 0, Mem, buf.Length); }
+                        Frames++; Fresh = true;
+                    }
+                }
+                catch (Exception) { Dead = true; }
+            });
+            _reader.IsBackground = true; _reader.Start();
+            _err = new System.Threading.Thread(delegate ()
+            {
+                try { string l; while ((l = p.StandardError.ReadLine()) != null) if (l.Length > 0 && !l.Contains("GLib") && !l.Contains("Sticky event")) Why = l.Substring(0, Math.Min(l.Length, 80)).Replace(' ', '_'); }
+                catch (Exception) { }
+            });
+            _err.IsBackground = true; _err.Start();
+        }
+        public void Halt()
+        {
+            Halted = true;
+            try { if (_p != null && !_p.HasExited) _p.Kill(); } catch (Exception) { }
+        }
+        public void Free()
+        {
+            Halt();
+            bool ended = (_reader == null || _reader.Join(1500)) && (_err == null || _err.Join(500));
+            if (ended && Mem != IntPtr.Zero) { Marshal.FreeHGlobal(Mem); Mem = IntPtr.Zero; }
+        }
+    }
     private sealed class Lane
     {
-        public string Name, Id = "";
+        public string Name, Id = "", VideoState = "";
         public IntPtr Win, EvasCanvas, Runner;
         public Scene Scene;
         public string[] Images;
@@ -172,7 +231,7 @@ internal static partial class NcOverlay
     {
         int rgb = ColourAt(e, t), a = (int)(255 * l.Fade * (e.Kind == 0 ? l.Scene.Opacity / 100.0 : 1));
         if (l.Scene.Fx != null && l.Scene.Fx.Glow >= 0 && l.Scene.Els.IndexOf(e) == l.Scene.Fx.Glow) a = (int)(a * GlowNow(t));
-        if (e.Kind == 2 || e.Baked) evas_object_color_set(e.Obj, a, a, a, a);
+        if (e.Kind >= 2 || e.Baked) evas_object_color_set(e.Obj, a, a, a, a);
         else evas_object_color_set(e.Obj, ((rgb >> 16) & 255) * a / 255, ((rgb >> 8) & 255) * a / 255, (rgb & 255) * a / 255, a);
     }
     private static void Build(Lane l)
@@ -180,10 +239,25 @@ internal static partial class NcOverlay
         _mems = l.Mems;
         foreach (Elem e in l.Scene.Els)
         {
-            e.Obj = IntPtr.Zero; e.Shown = false; e.Pulsing = false; e.LDx = 0; e.LDy = 0; e.LSc = 1; e.Baked = false;
+            e.Obj = IntPtr.Zero; e.Shown = false; e.Pulsing = false; e.LDx = 0; e.LDy = 0; e.LSc = 1; e.Baked = false; e.Video = null;
             if (e.Kind == 0 && (e.R > 0 || e.C2 >= 0 || e.Edge >= 0)) { _cur = IntPtr.Zero; Rounded(l.EvasCanvas, e); e.Baked = true; e.Obj = _cur; e.BX = e.X; e.BY = e.Y; e.BW = e.W; e.BH = e.H; }
             else if (e.Kind == 0) { e.Obj = Box(l.EvasCanvas, e.X, e.Y, e.W, e.H); e.BX = e.X; e.BY = e.Y; e.BW = e.W; e.BH = e.H; }
             else if (e.Kind == 1) { e.Obj = evas_object_text_add(l.EvasCanvas); evas_object_text_font_set(e.Obj, "SamsungOne", e.Size); PlaceText(e); }
+            else if (e.Kind == 3)
+            {
+                Cam c = new Cam();
+                c.Start(e.Url, e.W, e.H, ecore_time_get());
+                e.Video = c;
+                IntPtr img = evas_object_image_add(l.EvasCanvas);
+                evas_object_image_alpha_set(img, 1);
+                evas_object_image_size_set(img, e.W, e.H);
+                evas_object_image_data_set(img, c.Mem);
+                evas_object_image_data_update_add(img, 0, 0, e.W, e.H);
+                evas_object_image_fill_set(img, 0, 0, e.W, e.H);
+                evas_object_move(img, e.X, e.Y);
+                evas_object_resize(img, e.W, e.H);
+                e.Obj = img; e.BX = e.X; e.BY = e.Y; e.BW = e.W; e.BH = e.H;
+            }
             else
             {
                 Pix p = Decoded(l.Images[e.Src - 1]);
@@ -194,10 +268,40 @@ internal static partial class NcOverlay
             }
         }
     }
+    private static void HaltVideo(Lane l)
+    {
+        if (l.Scene == null) return;
+        foreach (Elem e in l.Scene.Els) if (e.Video != null) e.Video.Halt();
+    }
+    private static void VideoStep(Lane l, double now)
+    {
+        string state = l.VideoState;
+        foreach (Elem e in l.Scene.Els)
+        {
+            Cam c = e.Video;
+            if (c == null) continue;
+            if (c.Fresh && e.Shown && !c.Halted) { c.Fresh = false; lock (Cam.FrameLock) { evas_object_image_data_update_add(e.Obj, 0, 0, e.W, e.H); } }
+            if (c.Halted) continue;
+            int n = c.Frames;
+            if (n != c.Seen) { c.Seen = n; c.SeenAt = now; }
+            if (c.Dead || now - c.SeenAt > 12) { if (c.Why.Length == 0 && !c.Dead) c.Why = "no_frames"; c.Halt(); state = "failed " + c.Why; }
+            else if (state != null && !state.StartsWith("failed")) state = n > 0 ? "playing" : "starting";
+        }
+        if (state != l.VideoState)
+        {
+            l.VideoState = state;
+            try { File.WriteAllText(Path.Combine(_dir, "video.txt"), l.Id + " " + state + "\n"); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
     private static void Teardown(Lane l)
     {
         if (l.Scene == null) return;
+        HaltVideo(l);
         foreach (Elem e in l.Scene.Els) if (e.Obj != IntPtr.Zero) evas_object_del(e.Obj);
+        foreach (Elem e in l.Scene.Els) if (e.Video != null) { e.Video.Free(); e.Video = null; }
+        l.VideoState = "";
         if (l.Runner != IntPtr.Zero) { evas_object_del(l.Runner); l.Runner = IntPtr.Zero; }
         foreach (IntPtr m in l.Mems) Marshal.FreeHGlobal(m);
         l.Mems.Clear();
@@ -273,9 +377,10 @@ internal static partial class NcOverlay
             evas_object_move(l.Runner, fx.RunX + (int)(now * fx.RunSpeed % Math.Max(1, fx.RunSpan)), fx.RunY + (int)Math.Round(gy));
             evas_object_color_set(l.Runner, ((fx.RunColour >> 16) & 255) * a / 255, ((fx.RunColour >> 8) & 255) * a / 255, (fx.RunColour & 255) * a / 255, a);
         }
-        if (f == 0 && l.Shown && t > LeaveAt(l.Scene)) { evas_object_hide(l.Win); l.Shown = false; }
+        if (f == 0 && l.Shown && t > LeaveAt(l.Scene)) { evas_object_hide(l.Win); l.Shown = false; HaltVideo(l); }
+        if (l.Scene.HasVideo) VideoStep(l, now);
         double next = NextChange(l.Scene, t);
-        return Animating(l.Scene, t) ? (Smooth(l.Scene) ? 0.033 : 0.1) : next > 0 ? Math.Max(0.05, Math.Min(0.5, next)) : 0.5;
+        return Animating(l.Scene, t) ? (l.Scene.HasVideo ? VideoRate : Smooth(l.Scene) ? 0.033 : 0.1) : next > 0 ? Math.Max(0.05, Math.Min(0.5, next)) : 0.5;
     }
     private static void UpdateAll(double now)
     {
@@ -356,9 +461,9 @@ internal static partial class NcOverlay
                 LaneJob lj;
                 if (!j.Lanes.TryGetValue(name, out lj)) continue;
                 Scene s = lj.Scene;
-                int boxes = 0, texts = 0, pics = 0;
-                foreach (Elem e in s.Els) { if (e.Kind == 0) boxes++; else if (e.Kind == 1) texts++; else pics++; }
-                parts.Add(string.Join("|", name, lj.Id, s.Anchor, s.W + "x" + s.H, s.Left + "," + s.Top, s.Opacity.ToString(), s.Hold.ToString(), boxes + "/" + texts + "/" + pics));
+                int boxes = 0, texts = 0, pics = 0, vids = 0;
+                foreach (Elem e in s.Els) { if (e.Kind == 0) boxes++; else if (e.Kind == 1) texts++; else if (e.Kind == 3) vids++; else pics++; }
+                parts.Add(string.Join("|", name, lj.Id, s.Anchor, s.W + "x" + s.H, s.Left + "," + s.Top, s.Opacity.ToString(), s.Hold.ToString(), boxes + "/" + texts + "/" + pics + (vids > 0 ? "/" + vids : "")));
             }
             Console.WriteLine("show|" + j.Seconds + (parts.Count == 0 ? "|idle" : "|" + string.Join(";", parts)));
             return 0;
@@ -376,13 +481,14 @@ internal static partial class NcOverlay
         _stateFile = Path.Combine(_dir, "state.txt");
         _seconds = j.Seconds;
         Accelerate();
+        AppDomain.CurrentDomain.ProcessExit += delegate { foreach (Lane l in Lanes.Values) HaltVideo(l); };
         elm_init(0, IntPtr.Zero);
         _start = ecore_time_get();
         _timer = ecore_timer_add(0.1, TickCb, IntPtr.Zero);
         ApplyJob(j, _start);
         State();
         ecore_main_loop_begin();
-        foreach (Lane l in Lanes.Values) if (l.Win != IntPtr.Zero) evas_object_hide(l.Win);
+        foreach (Lane l in Lanes.Values) { HaltVideo(l); if (l.Win != IntPtr.Zero) evas_object_hide(l.Win); }
         return 0;
     }
 }

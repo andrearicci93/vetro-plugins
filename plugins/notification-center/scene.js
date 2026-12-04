@@ -1,14 +1,18 @@
 'use strict';
 // Scenes for the screen helper (overlay/): the format and its strict checker, the lanes (what is on screen, what waits), and the two built-in looks (glass bar, panel).
 // The hub knows no subject: a scene is boxes, text and up to three pictures that a Shard describes; the hub checks it, queues it and has the helper draw it. ES5.
+// A scene may also hold one live video (element `video`, only in the corner lane): the helper plays the URL in the rectangle; the pipeline is fixed in the helper, the scene gives only the address and the size.
 // Format v1 (at most 4096 bytes), strict: an unknown key, a wrong type or a value outside its limit refuses the whole scene (nothing is corrected).
-var LIMITS = { version: 1, animated: 12, elements: 40, images: 3, bytes: 4096, text: 64, screenW: 1920, screenH: 1080, margin: 200 };
+var LIMITS = { version: 1, animated: 12, elements: 40, images: 3, bytes: 4096, text: 64, screenW: 1920, screenH: 1080, margin: 200, video: { lane: 'corner', count: 1, minW: 64, maxW: 640, minH: 36, maxH: 360, url: 200 } };
 var ANCHORS = ['tl', 'tr', 'bl', 'br', 'bc', 'tc', 'cc'], ALIGNS = ['l', 'c', 'r'], SRCS = ['image', 'image2', 'image3'], LANE_NAMES = ['bar', 'corner', 'panel'];
 
 function isInt(v, lo, hi) { return typeof v === 'number' && v % 1 === 0 && v >= lo && v <= hi; }
 function isNum(v, lo, hi) { return typeof v === 'number' && v === v && v >= lo && v <= hi; }
 function isHex(v) { return typeof v === 'string' && /^[0-9a-fA-F]{6}$/.test(v); }
 function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+// rtsp://, http:// or https:// and only characters that cannot mean anything to a shell or to a pipeline description (no space, quote, ! ; | & at the host, no user:password@, no #).
+function videoUrl(v) { return typeof v === 'string' && v.length <= LIMITS.video.url && /^(rtsp|https?):\/\/[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?(\/[A-Za-z0-9._~\/%+,=-]*)?(\?[A-Za-z0-9._~\/%+,=&-]*)?$/.test(v); }
+function videoOf(scene) { var i; if (scene && Array.isArray(scene.els)) { for (i = 0; i < scene.els.length; i += 1) { if (scene.els[i] && scene.els[i].t === 'video') { return scene.els[i]; } } } return null; }
 function only(o, keys) { var k; for (k in o) { if (Object.prototype.hasOwnProperty.call(o, k) && keys.indexOf(k) < 0) { return k; } } return ''; }
 
 function anim(a, t) {
@@ -30,19 +34,19 @@ function anim(a, t) {
     return '';
 }
 
-function element(e, area, state) {
+function element(e, area, state, lane) {
     var k, t;
     if (!isObj(e)) { return 'must be an object'; }
     t = e.t;
-    if (t !== 'box' && t !== 'text' && t !== 'img') { return 't must be box, text or img'; }
-    k = only(e, t === 'box' ? ['t', 'x', 'y', 'w', 'h', 'c', 'c2', 'r', 'edge', 'until', 'pulse', 'anim'] : t === 'text' ? ['t', 'x', 'y', 'w', 'h', 'c', 's', 'v', 'al', 'until', 'pulse', 'anim'] : ['t', 'x', 'y', 'w', 'h', 'src', 'until', 'anim']);
+    if (t !== 'box' && t !== 'text' && t !== 'img' && t !== 'video') { return 't must be box, text, img or video'; }
+    k = only(e, t === 'box' ? ['t', 'x', 'y', 'w', 'h', 'c', 'c2', 'r', 'edge', 'until', 'pulse', 'anim'] : t === 'text' ? ['t', 'x', 'y', 'w', 'h', 'c', 's', 'v', 'al', 'until', 'pulse', 'anim'] : t === 'video' ? ['t', 'x', 'y', 'w', 'h', 'src'] : ['t', 'x', 'y', 'w', 'h', 'src', 'until', 'anim']);
     if (k) { return 'unknown key ' + k; }
     if (!isInt(e.x, 0, LIMITS.screenW)) { return 'x'; }
     if (!isInt(e.y, 0, LIMITS.screenH)) { return 'y'; }
     if (!isInt(e.w, 1, LIMITS.screenW)) { return 'w'; }
     if (!isInt(e.h, 1, LIMITS.screenH)) { return 'h'; }
     if (e.x + e.w > area.w || e.y + e.h > area.h) { return 'outside the area'; }
-    if (t !== 'img' && !isHex(e.c)) { return 'c must be 6 hex digits'; }
+    if (t !== 'img' && t !== 'video' && !isHex(e.c)) { return 'c must be 6 hex digits'; }
     if (e.c2 !== undefined && !isHex(e.c2)) { return 'c2 must be 6 hex digits'; }
     if (e.edge !== undefined && !isHex(e.edge)) { return 'edge must be 6 hex digits'; }
     if (e.r !== undefined && !isInt(e.r, 0, 60)) { return 'r'; }
@@ -62,6 +66,14 @@ function element(e, area, state) {
         if (e.s !== undefined && !isInt(e.s, 8, 120)) { return 's'; }
         if (e.al !== undefined && ALIGNS.indexOf(e.al) < 0) { return 'al'; }
     }
+    if (t === 'video') {
+        if (lane !== LIMITS.video.lane) { return 'video is only for the ' + LIMITS.video.lane + ' lane'; }
+        state.video += 1;
+        if (state.video > LIMITS.video.count) { return 'more than ' + LIMITS.video.count + ' video'; }
+        if (e.w < LIMITS.video.minW || e.w > LIMITS.video.maxW) { return 'w of a video must be ' + LIMITS.video.minW + '-' + LIMITS.video.maxW; }
+        if (e.h < LIMITS.video.minH || e.h > LIMITS.video.maxH) { return 'h of a video must be ' + LIMITS.video.minH + '-' + LIMITS.video.maxH; }
+        if (!videoUrl(e.src)) { return 'src of a video must be an rtsp, http or https address of at most ' + LIMITS.video.url + ' safe characters'; }
+    }
     if (t === 'img') {
         if (SRCS.indexOf(e.src) < 0) { return 'src must be image, image2 or image3'; }
         state.images += 1;
@@ -70,8 +82,8 @@ function element(e, area, state) {
     return '';
 }
 
-function validate(scene) {
-    var k, i, bytes, area, wide, err, margin, state = { images: 0, animated: 0 };
+function validate(scene, lane) {
+    var k, i, bytes, area, wide, err, margin, state = { images: 0, animated: 0, video: 0 };
     if (!isObj(scene)) { return { ok: false, error: 'scene must be an object' }; }
     try { bytes = Buffer.byteLength(JSON.stringify(scene), 'utf8'); } catch (e) { return { ok: false, error: 'not JSON' }; }
     if (bytes > LIMITS.bytes) { return { ok: false, error: 'scene over ' + LIMITS.bytes + ' bytes' }; }
@@ -93,7 +105,7 @@ function validate(scene) {
     if (scene.els.length === 0) { return { ok: false, error: 'els is empty' }; }
     if (scene.els.length > LIMITS.elements) { return { ok: false, error: 'more than ' + LIMITS.elements + ' elements' }; }
     for (i = 0; i < scene.els.length; i += 1) {
-        err = element(scene.els[i], area, state);
+        err = element(scene.els[i], area, state, lane);
         if (err) { return { ok: false, error: 'els[' + i + ']: ' + err }; }
     }
     return { ok: true, scene: scene, bytes: bytes };
@@ -215,4 +227,4 @@ function look(kind, n) {
     return { fx: fx, lane: panel ? 'panel' : 'bar', scene: { v: 1, area: { w: W, h: H, anchor: panel ? 'cc' : n.top ? 'tc' : 'bc', margin: panel ? 0 : 90 }, opacity: panel ? Math.max(n.opacity, 94) : n.opacity, hold: hold, els: els } };
 }
 
-module.exports = { LIMITS: LIMITS, LANES: LANE_NAMES, MAX_QUEUE: MAX_QUEUE, validate: validate, create: create, offer: offer, step: step, remove: remove, active: active, isFull: isFull, look: look, wrap: wrap };
+module.exports = { LIMITS: LIMITS, LANES: LANE_NAMES, MAX_QUEUE: MAX_QUEUE, validate: validate, create: create, offer: offer, step: step, remove: remove, active: active, isFull: isFull, videoUrl: videoUrl, videoOf: videoOf, look: look, wrap: wrap };

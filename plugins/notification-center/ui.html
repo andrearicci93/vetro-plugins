@@ -286,7 +286,7 @@ html[lang=pt] .checks::before { content: "Estado"; }
       <h3 data-i="flask"><span data-t="try"></span></h3>
       <p class="hint" data-t="try_note"></p>
       <div class="exgrid" id="exgrid" role="group"></div>
-      <div class="row"><button type="button" class="send" id="send" data-t="send"></button><button type="button" class="ghost" id="rmscene" data-t="rmscene"></button></div>
+      <div class="row"><button type="button" class="send" id="send" data-t="send"></button><button type="button" class="ghost" id="rmscene" data-t="rmscene"></button><button type="button" class="ghost" id="camtest" data-t="camtest"></button><button type="button" class="ghost" id="camtest0" data-t="camtest0"></button></div>
       <div class="res" id="res" role="status"></div>
       <details id="compose">
         <summary data-t="compose"></summary>
@@ -353,7 +353,7 @@ html[lang=pt] .checks::before { content: "Estado"; }
     title: ["Notification Center", "Notification Center"], lead: ["Receives, sorts and shows the notices from your Shards.", "Recebe, ordena e mostra os avisos dos teus Shards."],
     tab_send: ["Notices", "Avisos"], tab_src: ["Senders", "Emissores"], tab_set: ["Settings", "Definições"], tab_sys: ["System", "Sistema"],
     try: ["Try it", "Experimentar"], try_note: ["Pick an example and press Send: it appears on the TV for real.", "Escolhe um exemplo e carrega em Enviar: aparece mesmo na TV."],
-    send: ["Send", "Enviar"], rmscene: ["Remove from screen", "Retirar do ecrã"], rmscene_ok: ["Removed from the screen.", "Retirado do ecrã."], ex_simple: ["Simple notice", "Aviso simples"], ex_urgent: ["Urgent notice", "Aviso urgente"], ex_image: ["With a picture", "Com imagem"], ex_sound: ["With a sound", "Com som"], ex_reminder: ["Reminder", "Lembrete"], ex_weather: ["Weather", "Tempo"],
+    send: ["Send", "Enviar"], rmscene: ["Remove from screen", "Retirar do ecrã"], camtest: ["Camera video test", "Teste de vídeo da câmara"], camtest0: ["Camera video test (HD, with date and time)", "Teste de vídeo da câmara (HD, com data e hora)"], rmscene_ok: ["Removed from the screen.", "Retirado do ecrã."], ex_simple: ["Simple notice", "Aviso simples"], ex_urgent: ["Urgent notice", "Aviso urgente"], ex_image: ["With a picture", "Com imagem"], ex_sound: ["With a sound", "Com som"], ex_reminder: ["Reminder", "Lembrete"], ex_weather: ["Weather", "Tempo"],
     sc_corner: ["Scene: scoreboard", "Cena: marcador"], sc_bar: ["Scene: bar", "Cena: barra"], sc_panel: ["Scene: card", "Cena: cartão"], sc_minimal: ["Scene: minimal", "Cena: mínima"],
     x_hello: ["Hello", "Olá"], x_test: ["This is a test notice", "Isto é um aviso de teste"], x_urgent: ["Urgent test", "Teste urgente"], x_urgent_m: ["Heavy rain until 18:00 (made-up)", "Chuva forte até às 18:00 (inventado)"],
     x_img: ["Doorbell", "Campainha"], x_img_m: ["Someone is at the door (made-up picture)", "Está alguém à porta (imagem inventada)"], x_snd: ["Sound test", "Teste de som"], x_snd_m: ["A notice with a chime", "Um aviso com um toque"],
@@ -552,7 +552,7 @@ html[lang=pt] .checks::before { content: "Estado"; }
     $("res").innerHTML = '<span class="msg">' + esc(tr("sending")) + "</span>";
     return act(btn, api("notify", body).then(function (r) {
       lastRes = r; paintRes(); loadRecent();
-      if (body.scene) { clearTimeout(sceneT); sceneT = setTimeout(function () { api("dismiss", { source: body.source, replace: body.replace }).catch(function () {}); }, 20000); }
+      if (body.scene) { clearTimeout(sceneT); sceneT = setTimeout(function () { api("dismiss", { source: body.source, replace: body.replace }).catch(function () {}); }, Math.max(20000, ((body.scene.hold || 0) + 1) * 1000)); }
       if (r.id && (r.status || "queued") === "queued") {
         setTimeout(function () { api("notify-status?id=" + encodeURIComponent(r.id)).then(function (s) { if (lastRes && lastRes.id === r.id && s.status) { lastRes.status = s.status; lastRes.reason = s.reason || lastRes.reason; paintRes(); loadRecent(); } }).catch(function () {}); }, 2500);
       }
@@ -561,6 +561,14 @@ html[lang=pt] .checks::before { content: "Estado"; }
   $("rmscene").addEventListener("click", function () {
     clearTimeout(sceneT);
     act(this, api("dismiss", { source: "nc-test" }).then(function () { $("res").innerHTML = '<span class="msg">' + esc(tr("rmscene_ok")) + "</span>"; }, function (e) { $("res").innerHTML = '<span class="err">' + esc(e.message) + "</span>"; })).catch(function () {});
+  });
+  // The door camera (Shelly, RTSP) live in the bottom right corner for 30 s: the test of the `video` scene element, to repeat whenever wanted.
+  $("camtest").addEventListener("click", function () {
+    sendNotice(this, { message: "Camera video test", title: "Camera", source: "nc-test", category: "test", lane: "corner", replace: "cam-video", scene: { v: 1, area: { w: 480, h: 270, anchor: "br", margin: 40 }, hold: 30, els: [{ t: "video", x: 0, y: 0, w: 480, h: 270, src: "rtsp://192.168.1.23/stream/1" }, { t: "box", x: 0, y: 236, w: 480, h: 34, c: "000000" }, { t: "text", x: 12, y: 239, w: 456, h: 28, c: "ffffff", s: 24, v: "Camera · stream 1" }] } }).catch(function () {});
+  });
+  // Stream 0 of the camera (1280x720, 25 frames a second) has the camera's own date, time and name drawn in the picture; it needs more of the TV than stream 1.
+  $("camtest0").addEventListener("click", function () {
+    sendNotice(this, { message: "Camera video test HD", title: "Camera", source: "nc-test", category: "test", lane: "corner", replace: "cam-video", scene: { v: 1, area: { w: 480, h: 270, anchor: "br", margin: 40 }, hold: 30, els: [{ t: "video", x: 0, y: 0, w: 480, h: 270, src: "rtsp://192.168.1.23/stream/0" }, { t: "box", x: 0, y: 236, w: 480, h: 34, c: "000000" }, { t: "text", x: 12, y: 239, w: 456, h: 28, c: "ffffff", s: 24, v: "Camera · HD" }] } }).catch(function () {});
   });
   $("send").addEventListener("click", function () { sendNotice(this, JSON.parse(JSON.stringify(exBase()[exSel].body))).catch(function () {}); });
   $("send2").addEventListener("click", function () {

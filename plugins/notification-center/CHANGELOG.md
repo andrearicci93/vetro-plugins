@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.32.0
+
+- **Scenes: live video.** A scene in the `corner` lane may hold one `video` element, `{"t":"video","x","y","w","h","src"}` (`src` an `rtsp://`, `http://` or `https://` address, `w` 64-640, `h` 36-360), for example the picture of a door camera over the broadcast. The helper starts the TV's own `gst-launch-1.0` as a child process (fixed pipeline: only the address and the size come from the scene) and shows its frames, silent, about 10 a second; the child is killed when the scene goes, when its `hold` ends and when the helper exits. If the video does not start, stops or gives no frame for 12 seconds, the request gets the status `failed` ("the video did not play or stopped") and the scene is taken off. It uses about a quarter of one core while it is on screen. `GET api` lists the feature `video` and its limits in `scene.limits.video`. A scene with a `video` anywhere but the corner lane, a second `video`, an unsafe address (spaces, quotes, `#`, `user:password@`, any other scheme) or a size outside the limits is refused with 400. Tried on the living-room TV with an `rtsp://` camera; `http(s)` addresses use a generic decoder that was not tried on a TV yet.
+- **Helper restart:** a screen helper that is still running from before an update of `ncoverlay.dll` is replaced the next time a scene is shown (it would not know the new elements, such as `video`, and would ignore them without a word).
+- **Panel:** a second button "Camera video test (HD, with date and time)" uses the camera's stream 0 (1280x720, 25 frames a second), the one that has the camera's own date and time in the picture. A button "Camera video test" (System tab, with the other tests) sends a 30 s `video` scene of the door camera in the bottom right corner (480x270), to repeat whenever wanted; the automatic removal of test scenes now waits for the scene's `hold`.
+- **Package:** the description in the manifest is shorter (the Vetro limit is 160 characters; the Ko-fi line stays).
+
 ## 0.31.4
 
 - **Scenes:** a wide picture in an `img` element (for example a camera photo) now has nearly straight corners (radius up to 6 px); a logo, which is about square, keeps its rounded corners.

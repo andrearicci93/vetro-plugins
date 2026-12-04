@@ -25,7 +25,7 @@ function strip(text) {
 }
 
 cp.execFileSync('dotnet', ['build', here, '-c', 'Release', '-nologo', '-v', 'q'], { stdio: 'inherit' });
-fs.readdirSync(path.join(here, 'src')).forEach(function (f) {
+fs.readdirSync(path.join(here, 'src')).filter(function (f) { return /\.cs$/.test(f); }).forEach(function (f) {
     fs.writeFileSync(path.join(shipped, f), strip(fs.readFileSync(path.join(here, 'src', f), 'utf8')));
 });
 const dll = fs.readFileSync(path.join(here, 'bin', 'Release', 'netcoreapp3.1', 'ncoverlay.dll'));

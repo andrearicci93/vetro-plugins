@@ -94,6 +94,7 @@ var SERVICE_APP = 'NotifCtr01.Svc';
 var LEVELS = { info: 1, ok: 1, warn: 1, alert: 1 };
 var MIN_DURATION = 1, MAX_DURATION = 60, DEFAULT_DURATION = 8;
 var MODES = rules.MODES;
+var VIDEO_STATE = 'video.txt', VIDEO_LANE = 'corner';
 var BARS = { overlay: 1, glass: 1, panel: 1, scene: 1 };
 var OVERLAY_DIR = '/home/owner/share/tmp/ncoverlay';
 var OVERLAY_COLORS = { info: '00beff', ok: '34c78f', warn: 'ffb020', alert: 'ee5a74' };
@@ -402,7 +403,7 @@ module.exports = function (ctx) {
             try { fs.mkdirSync(dir); } catch (e) { }
             buf = require('zlib').gunzipSync(new Buffer(fs.readFileSync(path.join(__dirname, 'overlay', 'ncoverlay.dll.b64'), 'ascii'), 'base64'));
             try { same = fs.readFileSync(dll).toString('base64') === buf.toString('base64'); } catch (e) { same = false; }
-            if (!same && !putFile(dll, buf)) { return ''; }
+            if (!same) { if (!putFile(dll, buf)) { return ''; } }
             try { size = fs.statSync(rc).size; } catch (e) { size = -1; }
             if (size !== OVERLAY_RUNTIMECONFIG.length && !putFile(rc, OVERLAY_RUNTIMECONFIG)) { return ''; }
             return dir;
@@ -422,7 +423,9 @@ module.exports = function (ctx) {
     }
     function laneEnsure(dir) {
         if (laneBusy || Date.now() < laneQuiet) { return; }
-        var cmd = 'P=' + dir + '/pid; if [ -f $P ] && grep -q scenes /proc/$(cat $P)/cmdline 2>/dev/null; then echo running; else ' +
+        // A helper that is running but was started before the file ncoverlay.dll was last written (an update) is replaced: it would not know the new scene elements.
+        var cmd = 'P=' + dir + '/pid; if [ -f $P ] && grep -q scenes /proc/$(cat $P)/cmdline 2>/dev/null && ! [ $P -ot ' + dir + '/ncoverlay.dll ]; then echo running; else ' +
+            'if [ -f $P ] && grep -q scenes /proc/$(cat $P)/cmdline 2>/dev/null; then kill $(cat $P); sleep 1; fi; ' +
             '( dotnet ' + dir + '/ncoverlay.dll --scenes ' + dir + '/job.json >/dev/null 2>&1 & echo $! > $P ); echo started; fi';
         function done(started) { laneBusy = false; if (started) { laneQuiet = Date.now() + 6000; } }
         laneBusy = true;
@@ -431,10 +434,11 @@ module.exports = function (ctx) {
     function laneTurn(name, item) {
         var d = item.data, dir = overlayDir(), files = {}, left = 0, names = ['image', 'image2', 'image3'];
         function ready() {
-            var built = d.build ? d.build(files) : { scene: item.scene }, v = built.scene && sceneLib.validate(built.scene);
+            var built = d.build ? d.build(files) : { scene: item.scene }, v = built.scene && sceneLib.validate(built.scene, name);
             if (lanes.shown[name] !== item) { return; }
             if (!v || !v.ok) { delete laneObj[name]; laneWrite(); setStatus(item.id, 'failed', 'scene refused: ' + (v ? v.error : 'not built')); return; }
             laneObj[name] = { id: item.id, images: files, scene: built.scene };
+            if (d.video) { try { fs.unlinkSync(overlayDir() + '/' + VIDEO_STATE); } catch (e) { } }   // an old answer of the helper must not be taken for this scene's
             if (built.fx) { laneObj[name].fx = built.fx; }
             laneWrite();
             setStatus(item.id, 'shown');
@@ -451,7 +455,18 @@ module.exports = function (ctx) {
         });
         if (!left) { ready(); }
     }
+    // The helper plays a video in a child process; when it stops or never starts, the helper says so in video.txt ("<id> <playing|failed>") and the scene is taken off with the status `failed`.
+    function videoWatch() {
+        var cur = lanes.shown[VIDEO_LANE], line, parts;
+        if (!cur || !cur.data.video) { return; }
+        try { line = fs.readFileSync(overlayDir() + '/' + VIDEO_STATE, 'utf8').split(/\r?\n/)[0]; } catch (e) { return; }
+        parts = line.split(' ');
+        if (parts[0] !== cur.id || parts[1] !== 'failed') { return; }
+        setStatus(cur.id, 'failed', 'the video did not play or stopped');
+        sceneLib.remove(lanes, function (it) { return it.id === cur.id; });
+    }
     function laneStep() {
+        videoWatch();
         var changes = sceneLib.step(lanes, laneClock()), wrote = false;
         lanes.out.splice(0).forEach(function (o) { setStatus(o.id, o.why === 'queue full' ? 'dropped' : 'expired', o.why); });
         changes.forEach(function (c) {
@@ -468,7 +483,7 @@ module.exports = function (ctx) {
     function sceneShow(note, spec) {
         if (!overlayAvailable()) { return 'unavailable'; }
         if (!overlayInstall()) { return 'error'; }
-        var item = { id: note.id, key: note.replace ? note.source + '/' + note.replace : '', priority: note.priority, show: spec.show, ttl: Math.max(1, (note.expires - Date.now()) / 1000 * (barSecondMs > 0 ? 1000 / barSecondMs : 1)), scene: spec.scene, data: { urls: spec.urls, build: spec.build, lane: spec.lane, source: note.source } };
+        var item = { id: note.id, key: note.replace ? note.source + '/' + note.replace : '', priority: note.priority, show: spec.show, ttl: Math.max(1, (note.expires - Date.now()) / 1000 * (barSecondMs > 0 ? 1000 / barSecondMs : 1)), scene: spec.scene, data: { urls: spec.urls, build: spec.build, lane: spec.lane, source: note.source, video: !!sceneLib.videoOf(spec.scene) } };
         if (barSecondMs <= 0) { sceneLib.remove(lanes, function (it) { return it.data.lane === spec.lane; }); }
         sceneLib.offer(lanes, spec.lane, item, laneClock()).forEach(function (id) { setStatus(id, 'replaced'); });
         laneStep();
@@ -625,7 +640,7 @@ module.exports = function (ctx) {
         try { ver = require('./manifest.json').version; } catch (e) { }
         return {
             name: 'notification-center', version: ver, apiVersion: 1,
-            features: ['category', 'status', 'ttl', 'replace', 'policy', 'image2', 'highlight', 'sourceTime'].concat(overlayAvailable() ? ['scene', 'show', 'dismiss'] : []),
+            features: ['category', 'status', 'ttl', 'replace', 'policy', 'image2', 'highlight', 'sourceTime'].concat(overlayAvailable() ? ['scene', 'show', 'dismiss', 'video'] : []),
             base: '/plugins/notification-center/api/',
             auth: 'Same as the rest of Vetro: no key with pairing off; with pairing on, other devices send "Authorization: Bearer <key>". Shards on the same TV call http://127.0.0.1:8099 and need no key.',
             enums: { level: Object.keys(LEVELS), mode: Object.keys(MODES), sound: soundNames() },
@@ -660,8 +675,8 @@ module.exports = function (ctx) {
                 source: { type: 'string', max: 32, note: 'Who is sending (a-z, 0-9, . _ -), or the header X-NC-Source. If a profile with that name exists, its defaults (also per category) fill in what you leave out, its allow switches can overrule what you ask for, and its key, enabled flag and rate limit apply. It is only a name the sender states: without it that profile does not apply (strict refuses unknown names).' },
                 key: { type: 'string', max: 64, note: 'The key of the source, when its profile has one: this field of POST notify, or the header X-NC-Key (which wins). ntfy and webhooks take the header only. Never stored with the notification.' }
             },
-            scene: { version: sceneLib.LIMITS.version, limits: { bytes: sceneLib.LIMITS.bytes, elements: sceneLib.LIMITS.elements, images: sceneLib.LIMITS.images, animated: sceneLib.LIMITS.animated, textCharacters: sceneLib.LIMITS.text, screen: [sceneLib.LIMITS.screenW, sceneLib.LIMITS.screenH] }, lanes: sceneLib.LANES,
-                format: 'Strict: any unknown key or value outside its limit refuses the whole scene (nothing is corrected). area {w 1-1920, h 1-1080, anchor tl|tr|bl|br|bc|tc|cc (tl), margin 0-200 (60)}; opacity 20-100 (55, backgrounds only); hold 0-3600 s (12, 0 = until dismissed; the scene fades in over 0.4 s and out over 0.8 s). els, at most 40, all x,y,w,h whole pixels inside the area: box {c rrggbb, optional c2 (second colour, top to bottom), r (corner radius 0-60), edge (bright rim)}; text {c, s 8-120 (30), v 1-64 characters, al l|c|r}; img {src image|image2|image3, at most 3}. Every element may have until (0.5-3600 s: it goes), anim {t pop|bounce|slide, d 0.2-3 s, n 1-5, at 0-60 s, amp, lift, from l|r|t|b, dist 10-400, out} (d x n at most 10 s, at most 12 animated) and, for plain boxes and text, pulse {c, p 0.5-10 s, n 0.5-3600 s}.',
+            scene: { version: sceneLib.LIMITS.version, limits: { bytes: sceneLib.LIMITS.bytes, elements: sceneLib.LIMITS.elements, images: sceneLib.LIMITS.images, video: sceneLib.LIMITS.video, animated: sceneLib.LIMITS.animated, textCharacters: sceneLib.LIMITS.text, screen: [sceneLib.LIMITS.screenW, sceneLib.LIMITS.screenH] }, lanes: sceneLib.LANES,
+                format: 'Strict: any unknown key or value outside its limit refuses the whole scene (nothing is corrected). area {w 1-1920, h 1-1080, anchor tl|tr|bl|br|bc|tc|cc (tl), margin 0-200 (60)}; opacity 20-100 (55, backgrounds only); hold 0-3600 s (12, 0 = until dismissed; the scene fades in over 0.4 s and out over 0.8 s). els, at most 40, all x,y,w,h whole pixels inside the area: box {c rrggbb, optional c2 (second colour, top to bottom), r (corner radius 0-60), edge (bright rim)}; text {c, s 8-120 (30), v 1-64 characters, al l|c|r}; img {src image|image2|image3, at most 3}, video {src an rtsp://, http:// or https:// address of at most 200 safe characters (no spaces, quotes, # or user:password@), w 64-640, h 36-360; at most one, only in lane corner, no until or anim; the picture is live and silent, shown for as long as the scene is, and the scene is taken off with status failed if the video does not start or stops; the pipeline is fixed in the helper}. Every element may have until (0.5-3600 s: it goes), anim {t pop|bounce|slide, d 0.2-3 s, n 1-5, at 0-60 s, amp, lift, from l|r|t|b, dist 10-400, out} (d x n at most 10 s, at most 12 animated) and, for plain boxes and text, pulse {c, p 0.5-10 s, n 0.5-3600 s}.',
                 examples: 'GET examples: ready-made test scenes (made-up data) and scenes that must be refused.' },
             endpoints: [
                 { method: 'POST', path: 'show', summary: 'Shows again for `seconds` (1-3600) the last scene that source sent with that `replace` key (for example the interval of a match). Same checks as notify.', returns: 'as notify; 404 when there is nothing to show' },
@@ -1054,9 +1069,9 @@ module.exports = function (ctx) {
             var useScene = b.scene !== undefined && b.scene !== null && overlayAvailable(), laneIn = 'bar', holdIn = 0, check;
             if (useScene) {
                 if (b.lane !== undefined && !has(LANE_SET, b.lane)) { return refuse(res, 400, 'lane must be bar, corner or panel', source, b, true); }
-                check = sceneLib.validate(b.scene);
-                if (!check.ok) { return refuse(res, 400, 'scene refused: ' + check.error, source, b, true); }
                 laneIn = has(LANE_SET, b.lane) ? b.lane : 'bar';
+                check = sceneLib.validate(b.scene, laneIn);
+                if (!check.ok) { return refuse(res, 400, 'scene refused: ' + check.error, source, b, true); }
                 holdIn = b.scene.hold === undefined ? 12 : b.scene.hold;
             }
             var mode = has(MODES, b.mode) ? b.mode : settings.defaultMode;

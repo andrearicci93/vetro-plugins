@@ -5,10 +5,39 @@ using System.Text.Json;
 internal static partial class NcOverlay
 {
     internal const int MaxElements = 40, MaxAnimated = 12, MaxImages = 3, MaxScene = 4096, MaxText = 64, MaxJob = 16384, ScreenW = 1920, ScreenH = 1080;
+    internal const int MinVideoW = 64, MaxVideoW = 640, MinVideoH = 36, MaxVideoH = 360, MaxVideoUrl = 200;
+    internal static bool VideoUrl(string u)
+    {
+        if (u == null || u.Length > MaxVideoUrl) return false;
+        int i = u.StartsWith("rtsp://", StringComparison.Ordinal) ? 7 : u.StartsWith("http://", StringComparison.Ordinal) ? 7 : u.StartsWith("https://", StringComparison.Ordinal) ? 8 : -1;
+        if (i < 0 || i >= u.Length) return false;
+        int part = 0;
+        for (int k = i; k < u.Length; k++)
+        {
+            char c = u[k];
+            bool word = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+            if (part == 0) { if (word || ((c == '.' || c == '-') && k > i)) continue; if (k == i) return false; if (c == ':') { part = 1; continue; } }
+            else if (part == 1) { if (c >= '0' && c <= '9') continue; }
+            if (part <= 1 && c == '/') { part = 2; continue; }
+            if (part <= 2 && c == '?') { part = 3; continue; }
+            if (part >= 2 && (word || c == '.' || c == '_' || c == '~' || c == '/' || c == '%' || c == '+' || c == ',' || c == '=' || c == '-' || (part == 3 && c == '&'))) continue;
+            return false;
+        }
+        return true;
+    }
+    internal static string[] GstArgs(string url, int w, int h)
+    {
+        string caps = "video/x-raw,format=BGRA,width=" + w + ",height=" + h;
+        string head = url.StartsWith("rtsp://", StringComparison.Ordinal)
+            ? "-q rtspsrc location=" + url + " latency=200 buffer-mode=0 ! application/x-rtp,media=video ! rtph264depay ! h264parse ! ffdec_h264 keep-yuv-format=true"
+            : "-q souphttpsrc location=" + url + " ! decodebin";
+        return (head + " ! videoconvert ! videoscale ! " + caps + " ! fdsink fd=1 sync=false").Split(' ');
+    }
     internal sealed class Elem
     {
         public int Kind, X, Y, W, H, Colour = 0xffffff, Size = 30, Align, Src, PulseColour = -1, R, C2 = -1, Edge = -1;
-        public string Text = "";
+        public string Text = "", Url = "";
+        public Cam Video;
         public double Until, PulsePeriod = 2, PulseFor = 8;
         public int AKind, ANum = 1, AFrom;
         public double AD = 0.6, AAt, AAmp, ADist = 120, ALift;
@@ -28,6 +57,7 @@ internal static partial class NcOverlay
     {
         public Fx Fx;
         public int W, H, Margin = 60, Opacity = 55, Hold = 12, Left, Top;
+        public bool HasVideo;
         public double FadeBias;
         public string Anchor = "tl";
         public List<Elem> Els = new List<Elem>();
@@ -118,8 +148,10 @@ internal static partial class NcOverlay
             s.Els.Add(el);
         }
         if (s.Els.Count == 0) { err = "els is empty"; return null; }
-        int animated = 0;
-        foreach (Elem e in s.Els) if (e.AKind != 0) animated++;
+        int animated = 0, videos = 0;
+        foreach (Elem e in s.Els) { if (e.AKind != 0) animated++; if (e.Kind == 3) videos++; }
+        if (videos > 1) { err = "more than 1 video"; return null; }
+        s.HasVideo = videos == 1;
         if (animated > MaxAnimated) { err = "more than " + MaxAnimated + " animated elements"; return null; }
         return s;
     }
@@ -130,6 +162,7 @@ internal static partial class NcOverlay
         Elem el = new Elem();
         string t = null;
         bool hx = false, hy = false, hw = false, hh = false, hc = false, hv = false, hs = false;
+        string rawSrc = "";
         HashSet<string> seen = new HashSet<string>();
         foreach (JsonProperty p in e.EnumerateObject())
         {
@@ -158,9 +191,7 @@ internal static partial class NcOverlay
                     el.Align = al == "l" ? -1 : al == "r" ? 1 : 0; break;
                 case "src":
                     hs = true;
-                    string src = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : "";
-                    el.Src = src == "image" ? 1 : src == "image2" ? 2 : src == "image3" ? 3 : 0;
-                    if (el.Src == 0) { err = "src must be image, image2 or image3"; return null; }
+                    rawSrc = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : "";
                     break;
                 case "until": if (!Num(p.Value, 0.5, 3600, out el.Until)) { err = "until"; return null; } break;
                 case "anim":
@@ -182,19 +213,35 @@ internal static partial class NcOverlay
                 default: err = "unknown key " + p.Name; return null;
             }
         }
-        el.Kind = t == "box" ? 0 : t == "text" ? 1 : t == "img" ? 2 : -1;
-        if (el.Kind < 0) { err = "t must be box, text or img"; return null; }
+        el.Kind = t == "box" ? 0 : t == "text" ? 1 : t == "img" ? 2 : t == "video" ? 3 : -1;
+        if (el.Kind < 0) { err = "t must be box, text, img or video"; return null; }
+        if (el.Kind == 3)
+        {
+            foreach (string k in seen) if (k != "t" && k != "x" && k != "y" && k != "w" && k != "h" && k != "src") { err = "unknown key " + k; return null; }
+        }
+        else if (hs && el.Kind == 2)
+        {
+            el.Src = rawSrc == "image" ? 1 : rawSrc == "image2" ? 2 : rawSrc == "image3" ? 3 : 0;
+            if (el.Src == 0) { err = "src must be image, image2 or image3"; return null; }
+        }
         if (el.AKind == 1 && el.Kind == 1) { err = "pop is not for text"; return null; }
         if (el.AOut && el.Until < el.AAt + 2 * el.AD) { err = "anim.out needs until after the slide in"; return null; }
         if (!hx || !hy || !hw || !hh) { err = "needs x, y, w and h"; return null; }
         if (el.X + el.W > s.W || el.Y + el.H > s.H) { err = "outside the area"; return null; }
-        if (el.Kind != 2 && !hc) { err = "needs c"; return null; }
+        if ((el.Kind == 0 || el.Kind == 1) && !hc) { err = "needs c"; return null; }
         if (el.Kind == 1 && !hv) { err = "text needs v"; return null; }
         if (el.Kind != 0 && (el.C2 >= 0 || el.Edge >= 0 || seen.Contains("r"))) { err = "c2, r and edge are for box only"; return null; }
         if (el.PulseColour >= 0 && (el.C2 >= 0 || el.Edge >= 0 || el.R > 0)) { err = "pulse is for plain boxes (no c2, r or edge)"; return null; }
         if (el.Kind != 1 && (hv || seen.Contains("s") || seen.Contains("al"))) { err = "v, s and al are for text only"; return null; }
         if (el.Kind == 2) { if (!hs) { err = "img needs src"; return null; } if (hc || el.PulseColour >= 0) { err = "img has no colour or pulse"; return null; } if (++images > MaxImages) { err = "more than " + MaxImages + " images"; return null; } }
-        else if (hs) { err = "src is for img only"; return null; }
+        else if (el.Kind == 3)
+        {
+            if (!hs) { err = "video needs src"; return null; }
+            if (el.W < MinVideoW || el.W > MaxVideoW || el.H < MinVideoH || el.H > MaxVideoH) { err = "size of a video must be " + MinVideoW + "-" + MaxVideoW + " x " + MinVideoH + "-" + MaxVideoH; return null; }
+            if (!VideoUrl(rawSrc)) { err = "src of a video must be an rtsp, http or https address of at most " + MaxVideoUrl + " safe characters"; return null; }
+            el.Url = rawSrc;
+        }
+        else if (hs) { err = "src is for img and video only"; return null; }
         return el;
     }
     private static bool ParseAnim(JsonElement a, Elem el, out string err)
@@ -260,6 +307,7 @@ internal static partial class NcOverlay
                                 if (q.Value.ValueKind == JsonValueKind.Null) continue;
                                 LaneJob lj = ParseLane(q.Value, dir, out err);
                                 if (lj == null) { err = q.Name + ": " + err; return null; }
+                                if (lj.Scene.HasVideo && q.Name != "corner") { err = q.Name + ": a video is only for the corner lane"; return null; }
                                 j.Lanes[q.Name] = lj;
                             }
                             break;
@@ -355,6 +403,7 @@ internal static partial class NcOverlay
     internal static double OutSeconds(Scene s) { return s.Fx != null ? s.Fx.Out : 0.8; }
     internal static double SlideNow(Scene s, double t) { return s.Fx == null || s.Fx.Slide <= 0 ? 0 : (1 - Fade(s, t)) * s.Fx.Slide * (s.Fx.Top ? -1 : 1); }
     internal static bool Smooth(Scene s) { return s.Fx != null && (s.Fx.In > 0 || s.Fx.RunColour >= 0 || s.Fx.Glow >= 0); }
+    internal const double VideoRate = 0.05;
     internal static double GlowNow(double t) { return 0.55 + 0.45 * Math.Cos(t * 2 * Math.PI / 2.5); }
     internal static bool Visible(Elem e, double t) { return e.Until <= 0 || t < e.Until; }
     private static int Mix(int a, int b, double f)
@@ -390,6 +439,7 @@ internal static partial class NcOverlay
     {
         double f = Fade(s, t);
         if (f > 0 && f < 1) return true;
+        if (f > 0 && s.HasVideo) return true;
         if (f > 0 && s.Fx != null && (s.Fx.RunColour >= 0 || s.Fx.Glow >= 0)) return true;
         foreach (Elem e in s.Els) if (IsPulsing(e, t) || Moving(e, t)) return true;
         return false;
@@ -414,7 +464,7 @@ internal static partial class NcOverlay
             {
                 double dx, dy, k; bool hide;
                 Motion(e, t, out dx, out dy, out k, out hide);
-                sb.Append(' ').Append(!Visible(e, t) || hide ? "-" : e.Kind == 2 ? "img" : ColourAt(e, t).ToString("x6"));
+                sb.Append(' ').Append(!Visible(e, t) || hide ? "-" : e.Kind == 2 ? "img" : e.Kind == 3 ? "video" : ColourAt(e, t).ToString("x6"));
                 if (e.AKind != 0 && !hide && Visible(e, t)) sb.Append('@').Append((Math.Abs(dx) < 1e-9 ? 0 : dx).ToString("0.0", CultureInfo.InvariantCulture)).Append(',').Append((Math.Abs(dy) < 1e-9 ? 0 : dy).ToString("0.0", CultureInfo.InvariantCulture)).Append(',').Append(k.ToString("0.00", CultureInfo.InvariantCulture));
             }
             sb.Append(" a=").Append(Animating(sc, t) ? 1 : 0).Append(" n=").Append(NextChange(sc, t).ToString("0.0", CultureInfo.InvariantCulture)).Append('\n');

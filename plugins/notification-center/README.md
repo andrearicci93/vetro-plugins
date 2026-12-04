@@ -9,6 +9,10 @@ Any device on your LAN (PC, phone, script, another Shard, any ntfy client) can `
 in the TV's own notification history). Optionally the message is shown as a **full-screen card**, which brings the companion app to the foreground for
 a few seconds, or as an **overlay bar** near the bottom of the screen, drawn over the running picture without interrupting it (rounded corners, adjustable transparency, an optional icon). Everything runs on the TV.
 
+**Support the project:** if this Shard is useful to you, you can support its author at https://ko-fi.com/L5S82BTAEM
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/L5S82BTAEM)
+
 **API for other apps and Shards:** [API.md](API.md) documents every field, route, limit and example, and `GET /plugins/notification-center/api/api`
 returns the same description as JSON. Apps that already publish to [ntfy](https://ntfy.sh) can point at `POST .../api/ntfy` instead (headers `Title`,
 `Priority`, `Tags`).
@@ -64,6 +68,10 @@ It runs only when a request has a `sound` (or calls `POST play`), at most once e
 ### The scene helper (overlay bar, panel and scenes)
 
 `mode: overlay`, `glass` and `panel`, and every request with a `scene`, run the Shard's own helper: `dotnet <dir>/ncoverlay.dll --scenes <dir>/job.json`, with the TV's `dotnet`. `<dir>` is `/home/owner/share/tmp/ncoverlay`, where the Shard unpacks the helper from `overlay/ncoverlay.dll.b64` (source: `overlay/Draw.cs`, `Scene.cs`, `Png.cs`; rebuild with `node helpers/notification-center/pack.cjs` in the repository). **One process stays running** for the three lanes (`bar`, `corner`, `panel`), one transparent notification-level window per lane (the same kind the Vetro launcher uses), made when first needed. The Shard writes what each lane shows into `job.json` (a scene, the ids and paths of up to three PNG pictures it downloaded and, for its own looks, `fx`: the fade, slide, running light and swelling logo of `overlayMotion`) and the helper reads it again when it changes, so no request text is ever on a command line and nothing is killed and started for each notification. The helper checks the scene itself with the same strict rules as the Shard (`ncoverlay.dll --check <job>` does it without a screen) It decodes the PNG itself, sleeps (a wake-up every 0.5 s) when nothing moves and exits after about three hours without a request. The `glass` bar and the `panel` are scenes built by the Shard (graphics setup from [Vetro](https://github.com/andrearicci93/vetro), MIT, (c) 2026 Vetro contributors).
+
+### Live video in a scene
+
+A scene in the `corner` lane may hold one `video` element (see `API.md`, "Scenes"). For it the **helper** (not the Shard) starts one child process, the TV's own `/usr/bin/gst-launch-1.0`, with a **fixed** pipeline in which only the address (validated: `rtsp`, `http` or `https`, no spaces, quotes or `user:password@`) and the size come from the scene; it is started with an argument list, never through a shell. The child writes raw frames to its standard output and the helper shows them. It is killed when the scene goes, when its hold ends and when the helper exits, and a video that stops or never starts fails the request (status `failed`). The Shard's own `exec` use is unchanged (the sound command and the helper). It costs about a quarter of one core while it is on screen.
 
 ## Network
 
