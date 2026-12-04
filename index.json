@@ -89,8 +89,8 @@
       "description": "Sport (ESPN), weather (Open-Meteo), news (RSS/Google News) and civil-protection (IPMA/ANEPC) alerts on Samsung TVs via Notification Center.",
       "permissions": [],
       "url": "dist/match-alerts-0.6.0.vplugin",
-      "sha256": "d07c4b112980392bbf8a7cf0d61d82401808dffabf265fbc7a444dfbaaa090cd",
-      "size": 331938,
+      "sha256": "faff8d6ba1d1af92b1145483b5b3deb6ea892d685596fd4be56cc47d68acd2b8",
+      "size": 335792,
       "controlCenter": {
         "label": "News"
       }
