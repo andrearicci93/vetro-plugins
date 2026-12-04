@@ -1,56 +1,46 @@
 # Changelog
 
-## 0.6.1
-- **A volume below 10 is no longer the maximum:** `volume: 0`, `5` or `-3` is raised to 10 (the quietest), above 100 is lowered to 100, and only a missing or non-numeric volume means the default 100. One rule (`clampVolume` in `rules.js`) for `notify`, `POST play`, sources, webhooks and the `soundVolume` setting (which also accepts text such as `"5"`).
-- At most 8 sounds wait for their banner at once (each waits with a 50 ms timer); a request over that gets `sound: "skipped"` instead of piling up timers.
-- The docs now say what the code does (banner mode waits `soundDelayMs`, full and both up to 10 s), and the delay slider goes up to 10000 like the setting.
-Follow-ups from the catalog review of 0.3.1 (versions 0.4.0 to 0.6.0 were only published in the author's own repository).
-- The grouping memory is bounded: nothing is stored when grouping is off, entries older than the window are dropped, and at most 200 are kept (a flood of distinct notifications no longer slows every request).
-- New field `group` (`false` = never merge): the panel's Resend and test buttons send it, so they always show instead of answering `merged` while the panel says "Sent again".
-- README "Data it keeps" lists the sources (with their keys, stored as text), settings and webhooks; API.md says that a source key stops misconfigured senders, not hostile ones.
+## 0.32.0
 
-## 0.6.0
-- **Volume setting:** `soundVolume` (10-100 %, default 100) replaces the old boost (`soundGain`); a slider next to the sound selector in the send form and in the Testing tab. The `volume` of a request is a share of it.
-- **The sound is in time with the banner:** `soundDelayMs` (default 3000 ms) is how long after the request the sound starts; tune it by ear in the Testing tab (the banner service cannot tell the Shard when the banner appears). If the banner is recorded in the file the Shard reads, the sound starts as soon as it is seen. `GET sounds` has a `trace` of the last timing.
-- **Goodie** in the Testing tab (`POST play` with `song`): about 10 seconds of a well-known tune made only of the notification sounds (*We Will Rock You*, the start of Beethoven's 5th), recognised by the rhythm. One song at a time, fixed in the code, same fixed command.
+- **Scenes: live video.** A scene in the `corner` lane may hold one `video` element, `{"t":"video","x","y","w","h","src"}` (`src` an `rtsp://`, `http://` or `https://` address, `w` 64-640, `h` 36-360), for example the picture of a door camera over the broadcast. The helper starts the TV's own `gst-launch-1.0` as a child process (fixed pipeline: only the address and the size come from the scene) and shows its frames, silent, about 10 a second; the child is killed when the scene goes, when its `hold` ends and when the helper exits. If the video does not start, stops or gives no frame for 12 seconds, the request gets the status `failed` ("the video did not play or stopped") and the scene is taken off. It uses about a quarter of one core while it is on screen. `GET api` lists the feature `video` and its limits in `scene.limits.video`. A scene with a `video` anywhere but the corner lane, a second `video`, an unsafe address (spaces, quotes, `#`, `user:password@`, any other scheme) or a size outside the limits is refused with 400. Tried on the living-room TV with an `rtsp://` camera; `http(s)` addresses use a generic decoder that was not tried on a TV yet.
+- **Helper restart:** a screen helper that is still running from before an update of `ncoverlay.dll` is replaced the next time a scene is shown (it would not know the new elements, such as `video`, and would ignore them without a word).
+- **Panel:** a second button "Camera video test (HD, with date and time)" uses the camera's stream 0 (1280x720, 25 frames a second), the one that has the camera's own date and time in the picture. A button "Camera video test" (System tab, with the other tests) sends a 30 s `video` scene of the door camera in the bottom right corner (480x270), to repeat whenever wanted; the automatic removal of test scenes now waits for the scene's `hold`.
+- **Package:** the description in the manifest is shorter (the Vetro limit is 160 characters; the Ko-fi line stays).
 
-## 0.5.0
-- **Sounds are part of this Shard now** (they were a separate notification-sound Shard in 0.4.0, which is no longer needed). The Shard asks for the `exec` permission for exactly one command, `paplay` on a fixed list of the TV's system sounds; the sound is chosen from a closed list and the volume is a clamped integer, so nothing from a request reaches the command. At most one sound every 0.8 s.
-- The sound goes with the banner: it plays when the banner service has shown it (the Shard reads the file the service writes), when the app screen asks for a card, or after `soundDelayMs` (banner mode, default 3 s) or 10 s at the latest (full and both); with `open: false` at once.
-- `sound` and `volume` on `notify`, ntfy, webhooks and source defaults; routes `GET sounds` and `POST play`; the boost is the setting `soundGain` (100-300 %, default 200) in `POST settings`; `GET status` reports `sound`.
-- Panel: the Testing tab has the boost slider next to the sound tests.
-- Tests with a fake `ctx.execute` that records every command and checks its shape.
+## 0.31.4
 
-## 0.4.0
-- **Sounds:** any app can choose one of the TV's system sounds with `sound` (and `volume`) on `notify`, ntfy, webhooks and source defaults. In 0.4.0 the sound was played by a separate notification-sound Shard (merged into this one in 0.5.0). No sound unless one is asked for, and none for a notification held back by quiet hours or merged as a repeat. Routes `GET sounds` and `POST play`; `GET status` reports `sound`.
-- Panel: new **Testing** tab (test banner/card/both, the API "Try it" form and sound tests); a sound selector in the send form and in the source and webhook forms.
-- Tests with a fake Vetro for all of the above (`tests/notification-center-sound.test.cjs`).
+- **Scenes:** a wide picture in an `img` element (for example a camera photo) now has nearly straight corners (radius up to 6 px); a logo, which is about square, keeps its rounded corners.
 
-## 0.3.1
-Fixes from the catalog review.
-- A request can no longer make the Shard fail: every value from the network is type-checked before it is converted (`{"message":{"toString":1}}` and similar threw), every body handler and the router catch errors, names are looked up with `hasOwnProperty` (`__proto__` and `constructor` are not levels, modes or sources).
-- ntfy `tags` is only a real array or a comma list, at most 10 entries (a crafted `length` froze Vetro).
-- Pictures: the route that fetched any URL (`img?url=`) is gone, the panel preview loads the URL itself; at most 2 downloads at once, 10 s in total each, and `stop()` aborts them.
-- The queue file in `/tmp` is written under a new name (`wx`) and renamed over the target, so a symlink planted there is not written through.
-- Resend keeps the wallpaper; request bodies are decoded as UTF-8 after all chunks arrive; the manifest description says that image URLs are fetched; README corrected about launch limits.
+## 0.31.3
 
-## 0.3.0
-- **Sources:** a `source` per sender (or header `X-NC-Source`) with its own defaults (icon, level, mode, duration), on/off switch, rate limit per minute and optional key (header `X-NC-Key`, generated by the Shard, never returned). Routes `GET`/`POST profiles`.
-- **Quiet hours:** a time window (may cross midnight) in which notifications below a chosen level are only recorded, not shown. **Grouping:** identical repeats inside a window are counted instead of shown again. Strict mode rejects unknown sources. Routes `GET`/`POST settings`.
-- **Webhooks:** `POST hook/<name>` turns any JSON (GitHub, Home Assistant, Grafana...) into a notification with `{{path}}` templates. Routes `GET`/`POST hooks`.
-- Panel: new tab "Sources and rules".
-- Tests for all of the above (`tests/notification-center-rules.test.cjs`).
+- **Scenes:** the picture of an `img` element now fills its rectangle, keeping its shape (before it was fitted into a square of the shorter side, so a photo came out small). Logos in a square element look the same as before.
 
-## 0.2.0
-- **Banner over the running app, no app switch** (default mode `banner`): the companion app's background service posts the native Samsung banner. Works with Vetro pairing on (the queue is handed over in a file).
-- Modes `banner`, `full` (full-screen card) and `both`; `duration` 1-60 s with a countdown; levels `info`, `ok`, `warn`, `alert`.
-- Emoji icons: by level or picked in the panel from a bundled Unicode list; the icon is cut at whole emoji only.
-- `image` and `wallpaper` on the full-screen card (fetched and served by the Shard).
-- ntfy-compatible route (`POST ntfy`) and a documented API: `API.md`, `GET api` (self-description), `GET status`.
-- Panel: three columns with a live preview, request generator, API explorer, installation status, English and Portuguese, recently sent list kept across restarts with Resend.
-- The full-screen app is relaunched as soon as it has left; a notification queued while it is open extends its stay; a restarted banner service never repeats a banner.
-- Node 4 compatibility: explicit request timeouts; run on a real Node 4.9.1.
-- Tests: Shard behaviour, the banner service (in a sandbox) and a check that `GET api`, `API.md`, this changelog and the manifest agree.
+## 0.31.2
 
-## 0.1.0
-- First version: queue notifications over HTTP and show them as the native banner through a companion app that comes to the foreground.
+- **Panel:** a scene sent from "Try" (for example the scoreboard bar) is removed from the screen by itself after 20 seconds, and a new button "Remove from screen" removes the test scenes at once (`POST dismiss`).
+
+## 0.31.1
+
+- **Fix:** the glass bar, the panel and `overlay` move again when `overlayMotion` is on, as with the old helper: they come in after 0.6 s over 0.6 s (the bar also slides 90 px from its edge, bottom or top), leave over the last 0.4 s, a light runs along the bottom and the highlighted logo swells every 2.5 s. With `overlayMotion` off the bar is simply there and then gone. The scene format for Shards is unchanged: the motion belongs to the Shard's own looks and travels in the helper's job file (`fx`), which a sender's scene cannot set.
+
+## 0.31.0
+
+- **Scenes:** `POST notify` accepts `scene`, a limited drawing (boxes, texts, up to three pictures: `image`, `image2`, new `image3`) that the sender builds and the hub only checks and draws; an invalid scene is refused with 400 and the reason. New field `lane` (`bar`, `corner`, `panel`). New routes `POST show`, `POST dismiss` and `GET examples`. `GET api` lists the features `scene`, `show` and `dismiss` and describes the format.
+- **One helper, three lanes:** the overlay helper stays running with one window per lane (no kill and launch for each notification); one scene at a time per lane, `priority: high` first, a panel puts the bar and the corner aside.
+- **Change inside:** `glass`, `panel` and `overlay` are now scenes built by the hub and drawn by the same helper; the look is meant to be the same, but it was not seen on a TV yet. `overlay/Overlay.cs` is gone.
+- **Removed:** the "Surprise" tunes. `POST play` takes only `{sound, volume?}` (`song` now answers 400) and `GET sounds` has no `songs`.
+- **Smaller package:** `emoji.json` (the full Unicode list) is gone; `GET emoji` answers a short built-in list of about 60 common emoji in the same shape.
+- The Shard's button in the Vetro list now says "Notification Center" (`ui.label`).
+- **New panel** (4 tabs: Notices with the status and the log, one line per message, Senders, Settings, System with the tests; the version Marcelo saw on the TV): it replaces the old one and uses only routes the hub already had, plus `GET examples` for the test scenes. The icon picker is gone from it. Requests without `scene` work as before.
+
+## 0.30.22
+
+- Smaller panel. Removed the TV preview, the "Request for other apps and Shards" block, the documentation list and the webhook editor.
+- Instead, a card "Help on GitHub" links to a request generator (English and Portuguese, also creates and deletes webhooks) and to the documentation, each with a button that copies the address.
+- Saved webhooks keep working and every API route is unchanged. "Repeats and unknown senders" stays.
+
+## 0.30.21
+
+- New field `sourceTime`: the time the source published the news, shown before the message.
+
+Older versions (0.30.20 and before): see the git history of this folder.
