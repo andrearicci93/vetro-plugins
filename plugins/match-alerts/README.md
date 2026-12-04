@@ -1,6 +1,6 @@
-# NEWS
+# News
 
-The official name of this Vetro Shard is **NEWS**. It sends **sport, weather, news and civil-protection** alerts through
+The official name of this Vetro Shard is **News**. It sends **sport, weather, news and civil-protection** alerts through
 [Notification Center](https://github.com/mclaudiopt/tv-notification-center). Everything runs on the TV; no PC is needed at
 runtime. The Shard keeps the id `match-alerts` so an existing installation keeps its configuration.
 
@@ -16,13 +16,12 @@ runtime. The Shard keeps the id `match-alerts` so an existing installation keeps
 - `priority:"high"` for civil-protection warnings needs **0.13.0+**; on older versions the warning is still shown, just
   without the quiet-hours bypass.
 
-The panel has three tabs: **Work**, **Settings** and **System**. **Work** holds the three module sub-tabs — **Sport**,
-**Weather** and **News** — and **Sport** has two sub-tabs of its own, **Football** and **Other sports**.
+The panel has four pill tabs, like the Notification Center Shard: **Sport**, **Weather & news**, **Settings** and **System**.
 
-- **Weather** uses two columns, like the Notification Center Shard: meteorology (places, Open-Meteo, proactive warnings) and **Proteção Civil** (IPMA/ANEPC/RSS). The `civ.enabled` switch shows or hides the civil-protection column.
-- **Sport** has two sub-tabs: **Football** (clubs, alerts, goal simulation) and **Other sports** (picks for NBA/MLB/NHL/NFL/F1). The same `modules.sport` switch shows or hides the whole Sport sub-tab.
-- The Modules switches in **Settings** control sub-tab visibility: **Sport**, **Weather** and **News**; the civil-protection switch controls the Weather column. Settings and System are always visible. Previous/Next skip hidden sub-tabs, and hiding one keeps all its saved parameters.
-- Each tab is split into collapsible sections. The tab bar stays at the top while scrolling, and the header has **Test all** (sport, weather, news, civil protection, 1 s apart) and **Save all**. The **System** tab holds the **Right now** card (status lines and Check now), Diagnostics: watched lines, log, provider health and **Clear log**, plus a `curl` example and the route list.
+- **Sport** is football only: clubs (one card per club with its five main alerts, "More alerts" and "Competitions" folded), the Next-match warning, the provider and a folded set of tests. Other sports (NBA, MLB, NHL, NFL, Formula 1) were removed in 0.6.0.
+- **Weather & news** holds three sections one under the other: **Weather** (places, Open-Meteo, proactive warnings), **Proteção Civil** (IPMA/ANEPC/RSS) and **Headlines** (news sources). Each section is hidden by its own module switch in **Settings**; hiding one keeps its saved parameters.
+- **Settings** has the module switches, one **Banner style** card (mode, duration, sound and volume for each module, plus the goal layout inside Football) and Backup. Switches always come before their text.
+- **System** holds status, the **Right now** card (status lines and Check now), Diagnostics (watched lines, log, provider health, **Clear log**), a `curl` example and the route list. The header has **Test all** and **Save all**.
 
 ### Control center card
 
@@ -37,7 +36,7 @@ action would answer "unknown action".
 
 | Module | Source | What it sends |
 |---|---|---|
-| **Sport** | ESPN public scoreboard (no key) or API-Football (your key) | Goals, opponent goals, cards, substitutions, disallowed goal, kick-off, half-time, full time; for other sports also score changes. |
+| **Sport** | ESPN public scoreboard (no key) or API-Football (your key) | Goals, opponent goals, cards, substitutions, disallowed goal, kick-off, half-time, full time. |
 | **Weather** | [Open-Meteo](https://open-meteo.com) (no key) | Temperature, condition, daily min/max and rain chance for the place chosen in the panel, every 5-240 minutes (60 by default). |
 | **News** | Public RSS and Google News (no key) | New headlines from the sources you pick, every 5-240 minutes (30 by default). |
 
@@ -75,9 +74,9 @@ Removing the selected place falls back to Lisboa. No coordinates need to be type
 | **Full screen** | Full-screen card; the companion app comes to the front. |
 | **Bottom toast** (shown as "Overlay bar" in older screens) | Bar near the bottom, drawn over the running picture by Notification Center 0.8.0+. `level` colours the stripe, `sound` plays immediately, opacity is a Notification Center setting. The panel label is "Bottom toast"; the API value stays `mode: "overlay"`. |
 
-Each section has its own **Sound** switch (football and other sports on by default, weather and news off) and its own
+Each section has its own **Sound** switch (football on by default, weather and news off) and its own
 **Volume** (10-100, default 100), sent to Notification Center as `volume`.
-Sport notifications use the `reward` sound by default (all events and other sports); the module's Sound switch still
+Sport notifications use the `reward` sound by default (all events); the module's Sound switch still
 mutes them. Goal banners always name the scorer when the source provides
 one — the name appears in both the title and the message, with the minute. ESPN scorers are read from the scoreboard
 details or the event summary (including `participants` with an explicit `scorer` role); API-Football events carry the
@@ -94,7 +93,7 @@ goals, cards, news and weather at the same time.
 Every notification is sent with `source: "tv-alerts"`; sport alerts also use `group: false`, so two similar banners in
 the same minute are both shown (they are already deduped by event key). Sport alerts also send `image` with the club's
 ESPN crest (PNG), which Notification Center uses as the icon of the bottom toast; the emoji `icon` remains the fallback
-when there is no crest (e.g. API-Football teams or F1).
+when there is no crest (e.g. API-Football teams).
 
 ## Football
 
@@ -125,7 +124,7 @@ fixture ids are saved in `ctx.config.nextNotified` (max 20), so a TV restart ins
 
 **Per-club alerts**: each club can override the global alert switches — goal for my club, opponent goal, cards,
 substitutions, disallowed goal, kick-off, half-time, full time. The club card shows `inherited (global)` until you tick
-one of them; **Use global** removes the overrides. Other sports keep their own global switches.
+one of them; **Use global** removes the overrides.
 
 **Test with a club**: the test buttons at the bottom of Football act for the club picked in **Test with**. The banner
 takes that club's name, crest and style, so a club with custom alerts or a different competition setup can be checked
@@ -167,18 +166,6 @@ switched off). Everything is sent through Notification Center — the Shard neve
 An emergency warning from ANEPC always takes precedence over a generic news story; a coastal yellow warning is shown
 as such, not as a general urban emergency. No routine police/fire news is shown without a matching keyword.
 
-## Other sports
-
-Add up to **10 picks**: NBA, MLB, NHL, NFL and Formula 1 (the whole race, with the winner at the end). Several picks of
-the same sport are allowed: team picks are identified by sport + team id, race picks by sport + ESPN event id (older
-configs fall back to the name), and each keeps its own watch and baseline. In Formula 1 the second selector lists the
-**whole season** from `/api/races` (ESPN `?dates=YYYY`, 25 races in 2026, cached 6 h and sorted by date), so two Grands
-Prix can be followed at once and each announces its own winner. If the season list cannot be loaded, **Add** is disabled
-rather than storing a pick without an event id, and an old pick whose race no longer exists is left empty instead of
-following (and announcing) the first race on the board. The sport
-list starts at **Nenhum / None** (Add stays disabled until a sport is chosen, and also when the cap is reached). Alerts:
-start, half/period, end and (optional, off by default) score changes.
-
 ## News
 
 Pick **several sources**; each keeps its own history, so a new headline in any of them is announced once:
@@ -208,7 +195,7 @@ No API-Football key is shipped in this repository. The key is stored in `ctx.con
   `rss.nytimes.com`, `feeds.a.dj.com` (Wall Street Journal) and `www.espn.com`. The set is fixed by the code and the
   config only accepts known feed ids.
 - Local: `POST http://127.0.0.1:8099/plugins/notification-center/api/notify`.
-- Stored in `ctx.config`: modules, clubs with their competitions, other sports, news sources, options and, if set, the
+- Stored in `ctx.config`: modules, clubs with their competitions, news sources, options and, if set, the
   API-Football key. Match baselines, seen events and news baselines are persisted in `ctx.config.history` so a restart
   does not repeat alerts; the log and the live status lines are memory only.
 
@@ -252,9 +239,7 @@ loaded with local `require()` and the Shard fails on the TV if they are missing.
 
 Panel buttons show a spinner then a green/red flash. Routes: `/api/state` (full state, panel only), `/api/last`
 (read-only public view: `version`, `at`, `status`, `watches`, `next`, `civ`, `last`, `notify`, `health`, `log`; no config or keys),
-`/api/teams` (POST with `sport`/`league`), `/api/races` (whole F1 season for the picker, with a `season` flag and a
-current-scoreboard fallback),
-`/api/geocode` (POST with `name`), `/api/config`, `/api/test`, `/api/poll`, `/api/clearlog` (POST, empties the log)
+`/api/teams` (POST with `sport`/`league`), `/api/geocode` (POST with `name`), `/api/config`, `/api/test`, `/api/poll`, `/api/clearlog` (POST, empties the log)
 and `/api/keycheck`. Note: Vetro's own auth gate still refuses cross-origin browser requests to plugin routes, so
 `/api/last` is readable by scripts on the TV / local LAN (no `Origin` header) but not by a browser mini-site on another
 host. When pairing is off it therefore shows the followed clubs, the weather line and the last results to anything on
@@ -337,3 +322,10 @@ No night quiet any more: the 23h-07h switch of weather and news was removed. Qui
 The panel follows the common Shard interface: three tabs (Work with Sport/Weather/News sub-tabs, Settings, System), 44 px icon with a sentence, status chips, segmented EN/PT, Settings cards General/Notification/Sound/Backup, System in two columns with "Recently sent" on the right. The quiet-hours card and the global switch were removed — quiet hours belong to Notification Center and the Shard has no global `enabled`. Tested with 24/24 mocked tests.
 
 Control center card: seen on a Samsung Q70C (Tizen 9) with a later build of this Shard. The card is called NEWS ("Quick actions") and lists the four "Check now" rows, each with its current status; the launcher shortens a long row at the front. The next-fixture row was removed because the launcher's OK had no action for it.
+
+## 0.6.0
+
+- Football only: other sports (NBA, MLB, NHL, NFL, Formula 1), their picks and `/api/races` were removed. Old `others` settings are dropped on the next save.
+- Official name **News**. The panel has four pill tabs (Sport, Weather & news, Settings, System), one card per club, and a single Banner style card; toggles come before their text.
+- Goal banners can be drawn as a **scene** (`bar`, `corner` or `bottom` layout, setting `football.goalLayout`) sent to Notification Center 0.31+ (`scene`, `dismiss`); with an older Notification Center, or if the hub refuses it, the normal banner is used. The default stays `bar` = the previous behaviour.
+- Verified with 31 mocked tests and on two real TVs (state=running, 0 errors; corner scene shown on the living-room TV).

@@ -7,9 +7,13 @@ var http = require('http');
 var https = require('https');
 
 var NOTIFY = '/plugins/notification-center/api/notify';
+var DISMISS = '/plugins/notification-center/api/dismiss';
 var TITLE_PRE = 'PRE-MATCH';   // exact title for the kick-off warning, real or tested
+var GOAL_LAYOUTS = ['bar', 'corner', 'bottom'];   // bar = today's normal banner; the others draw a scene
+var SCENE_HOLD = 12;           // scene stays 12 s, the event line goes at 10 s (hold - 2)
+var SCENE_KINDS = { goal: 1, against: 1, varNo: 1, var: 1, cardY: 1, cardR: 1, penalty: 1, penMiss: 1, sub: 1, start: 1, half: 1, end: 1, score: 1 };
 var MAX_BODY = 32768, MAX_HTTP = 5000000, MAX_LOG = 60;
-var MAX_CLUBS = 3, MAX_PICKS = 10, MAX_FEEDS = 12, MAX_COMPS = 8, MAX_PLACES = 10;
+var MAX_CLUBS = 3, MAX_FEEDS = 12, MAX_COMPS = 8, MAX_PLACES = 10;
 var E = {
     ball: String.fromCharCode(0x26BD),
     net: String.fromCharCode(0xD83E, 0xDD45),
@@ -116,14 +120,6 @@ var COMPS = [
 // Leagues whose team list the panel can load when adding a club.
 var CLUB_LEAGUES = ['por.1', 'eng.1', 'eng.2', 'esp.1', 'esp.2', 'ita.1', 'ita.2',
     'ger.1', 'ger.2', 'fra.1', 'fra.2', 'ned.1'];
-// Other sports. `espn` is the scoreboard path; `teams` says whether a team picker makes sense.
-var OTHER = {
-    basketball: { label: 'Basketball (NBA)', espn: 'basketball/nba', teams: true },
-    baseball: { label: 'Baseball (MLB)', espn: 'baseball/mlb', teams: true },
-    hockey: { label: 'Hockey (NHL)', espn: 'hockey/nhl', teams: true },
-    nfl: { label: 'American football (NFL)', espn: 'football/nfl', teams: true },
-    f1: { label: 'Formula 1 (whole race)', espn: 'racing/f1', teams: false }
-};
 // Notification styles offered by the Notification Center 0.8.0+. Older versions accept the
 // request but store/show it as a banner.
 var MODES = [
@@ -133,23 +129,25 @@ var MODES = [
 ];
 var DEFAULTS = {
     modules: { sport: true, weather: false, news: false },
+    // 0 / '' = "Predefini\u00E7\u00E3o do Notification Center": the field is not sent and the hub decides.
     football: {
         provider: 'espn', clubs: [],
         alerts: { goal: true, against: true, card: true, sub: true, varNo: true, penalty: true, penMiss: true, start: true, half: true, end: true },
-        goalSeconds: 30, otherSeconds: 10, sound: true, mode: 'overlay', volume: 100,
+        goalSeconds: 0, otherSeconds: 0, sound: '', mode: '', volume: 0,
+        // Layout of match events: bar (today's notification) or a scene in the corner / bottom bar.
+        goalLayout: 'bar',
+        // Release match alerts this many seconds after the provider reports them. ESPN can run
+        // ahead of the broadcast (especially streaming), so a goal may otherwise be announced
+        // before the viewer sees it. 0 = announce straight away.
+        alertDelay: 0,
         nextGame: { enabled: true, minutes: 30 }
     },
-    others: {
-        picks: [],
-        alerts: { start: true, half: true, end: true, score: false },
-        seconds: 10, sound: true, mode: 'overlay', volume: 100
-    },
     civ: {
-        enabled: true, district: 'LRA',
+        enabled: false, district: 'LRA',
         levels: { yellow: false, orange: true, red: true },
         anepc: true, news: false,
         keywords: 'emerg\u00EAncia,estado de alerta,evacua\u00E7\u00E3o,corte,sismo,inc\u00EAndio,inunda\u00E7\u00E3o,acidente grave,INEM,GNR,PSP,fecho',
-        interval: 10, seconds: 20, sound: true, mode: 'overlay', volume: 100
+        interval: 10, seconds: 0, sound: '', mode: '', volume: 0
     },
     // Test-only goal buttons in the Match panel. Separate from the clubs the Shard actually follows.
     sim: {
@@ -160,16 +158,23 @@ var DEFAULTS = {
             { id: '142', name: 'Feyenoord', level: 'alert', msg: 'Porto 0-1 Feyenoord' }
         ]
     },
-    weather: { place: 'lisbon', custom: [], provider: 'openmeteo', when: 'always', interval: 60, seconds: 12, sound: false, mode: 'banner', volume: 100,
+    weather: { place: 'lisbon', custom: [], provider: 'openmeteo', when: 'always', interval: 60, seconds: 0, sound: '', mode: '', volume: 0,
         proactive: { enabled: true, minutes: 120, rain: true, wind: true, heat: true, storm: true,
             rainPct: 60, windKmh: 50, heatC: 35, stormCode: 95 } },
-    news: { feeds: ['gnewspt'], interval: 30, seconds: 12, count: 1, sound: false, mode: 'banner', volume: 100 },
+    news: { feeds: ['gnewspt'], interval: 30, seconds: 0, count: 1, sound: '', mode: '', volume: 0 },
     lang: 'en'
 };
+// A saved boolean on/off sound is migrated to a name: on -> 'soft' (the hub's quiet default), off -> ''.
+// A new install has '' and sends no sound field, so the hub chooses per emitter/category.
+function normSound(v) {
+    if (v === true) { return 'soft'; }
+    if (v === false || v == null) { return ''; }
+    return String(v);
+}
 var TXT = {
     en: {
         goal: 'GOAL', against: 'Goal for ', cardY: 'Yellow card', cardR: 'Red card', sub: 'Substitution',
-        varNo: 'Goal disallowed', penalty: 'Penalty awarded', penMiss: 'Penalty missed', start: 'Kick-off', half: 'Half-time', end: 'Full time', score: 'Score update',
+        varNo: 'Goal disallowed', penalty: 'Penalty awarded', penMiss: 'Penalty missed', start: 'Kick-off', half: 'Half-time', end: 'Full time',
         test: 'Test', weather: 'Weather', news: 'News', rain: 'Rain',
         win: 'WIN', lose: 'LOSS', team: 'Team', clubNews: 'Club news', soon: TITLE_PRE,
         today: 'today', tomorrow: 'tomorrow', weatherSoon: 'Weather ahead',
@@ -178,7 +183,7 @@ var TXT = {
     pt: {
         goal: 'GOLO', against: 'Golo do ', cardY: 'Cart\u00E3o amarelo', cardR: 'Cart\u00E3o vermelho',
         sub: 'Substitui\u00E7\u00E3o', varNo: 'Golo anulado', penalty: 'Penalty marcado', penMiss: 'Penalty falhado', start: 'Come\u00E7ou o jogo', half: 'Intervalo',
-        end: 'Fim do jogo', score: 'Resultado atualizado', test: 'Teste', weather: 'Tempo', news: 'Not\u00EDcias',
+        end: 'Fim do jogo', test: 'Teste', weather: 'Tempo', news: 'Not\u00EDcias',
         rain: 'Chuva', win: 'VIT\u00D3RIA', lose: 'DERROTA', team: 'Equipa',
         clubNews: 'Not\u00EDcias do clube', soon: TITLE_PRE,
         today: 'hoje', tomorrow: 'amanh\u00E3', weatherSoon: 'Tempo a caminho',
@@ -186,6 +191,31 @@ var TXT = {
     }
 };
 
+// What the match looks like for a layout: a pure function, nothing is sent. The Notification Center knows nothing of this;
+// the Shard turns the event into generic fields (two sides, a centre text, a label and its colour). ES5 only.
+var VIEW_EVENTS = {
+    goal: ['GOLO!', '16a34a'], against: ['GOLO SOFRIDO', 'c8102e'], varNo: ['GOLO ANULADO', 'c8102e'],
+    cardY: ['CART\u00C3O AMARELO', 'f5c400'], cardR: ['CART\u00C3O VERMELHO', 'c8102e'],
+    penalty: ['PENALTI', 'f5c400'], penMiss: ['PENALTI FALHADO', 'c8102e'], sub: ['SUBSTITUI\u00C7\u00C3O', '1b6dd8'],
+    start: ['IN\u00CDCIO', '16a34a'], half: ['INTERVALO', '1b6dd8'], end: ['FIM', '6b7280'], score: ['RESULTADO', '1b6dd8']   // score = fallback label for an unknown event
+};
+var LEAGUE_LOGOS = { 'por.1': '14' };   // ESPN league slug -> id of its logo (loaded at run time, never stored)
+function viewColour(c) { c = String(c == null ? '' : c).replace(/^#/, '').toLowerCase(); return /^[0-9a-f]{6}$/.test(c) ? c : ''; }
+function viewShort(t) { var s = String(t.short || '').replace(/s/g, '').slice(0, 4); return s || String(t.name || '').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase(); }
+// `logoFor(id)` gives the address of a club emblem (or ''); `ex` is the event: { minute, side: 'home'|'away', league }.
+function matchView(m, kind, ex, logoFor) {
+    ex = ex || {}; m = m || {};
+    var ev = VIEW_EVENTS[kind] || VIEW_EVENTS.score, home = m.home || {}, away = m.away || {}, league = String(ex.league || m.league || '');
+    function side(t) { return { name: String(t.name || '').slice(0, 24), short: viewShort(t), value: String(t.score == null ? 0 : t.score).slice(0, 3), color: viewColour(t.color),
+        logo: typeof logoFor === 'function' ? String(logoFor(t.id) || '') : '' }; }
+    return {
+        left: side(home), right: side(away),
+        center: String(ex.minute != null && ex.minute !== '' ? ex.minute : (m.clock || '')).slice(0, 8),   // the time of the event, fixed: nobody counts it afterwards
+        label: ev[0], labelColor: ev[1], kind: kind,
+        highlight: ex.side === 'away' ? 'right' : (ex.side === 'home' ? 'left' : ''),
+        competition: { name: String(m.competition || '').slice(0, 24), logo: LEAGUE_LOGOS.hasOwnProperty(league) ? 'https://a.espncdn.com/i/leaguelogos/soccer/500/' + LEAGUE_LOGOS[league] + '.png' : '' }
+    };
+}
 module.exports = function (ctx) {
     var running = false, stopped = false;
     // Shown next to the panel title. Read once from the manifest so it cannot drift from the bundle.
@@ -194,6 +224,7 @@ module.exports = function (ctx) {
     var timers = { sport: null, weather: null, news: null, civ: null };
     var busy = { sport: false, weather: false, news: false, civ: false };
     var historyAt = 0;             // last time the history was written to ctx.config
+    var historySnapshot = null;    // deep copy of the last written history, for change detection
     var last = {};                 // "<watch>|<match>" -> baseline for score/state/events (persisted)
     var watchStatus = {};          // "<watch>" -> last line/state shown in the panel
     var seenEvent = {};            // dedupe across watches: two of my clubs in the same match (persisted)
@@ -215,42 +246,43 @@ module.exports = function (ctx) {
         news: { at: 0, error: '', line: '', state: '', next: 0 }
     };
     var allowedSounds = null, soundTimer = null;
-    var civAlerts = [], civSeen = {}, civAreas = {};
+    var allowedModes = ['banner', 'full', 'overlay'];   // grown from the hub's enums.mode
+    var hasImage2 = false;          // NC 0.29+: hub offers image2 field for away logo
+    var hasHighlight = false;       // NC 0.30+: hub offers highlight field for scoring team logo
+    var hasSourceTime = false;      // NC 0.30.21+: hub shows when the source published it
+    var hasScene = false;           // NC 0.31+: hub accepts a JSON scene and draws it
+    var hasDismiss = false;         // NC 0.31+: POST dismiss can take a scene off the screen
+    var sceneDismiss = {};          // replace key -> timer, so a newer event cancels the old removal
+    var civAlerts = [], civAreas = {};
+    // Civil protection memory, kept in ctx.config: when each notice was first seen, and which sources were read at least once.
+    var civSeen = {}, civBase = {}, civQuiet = false;
+    // Anything older than this is out of date: not sent, not shown. A match is given 2 hours to be played first.
+    var STALE_MS = 3600000, OVER_MS = STALE_MS + 2 * 3600000, CIV_SEEN_MAX = 200;
+    var weatherAt = 0;
 
     // Split providers: all HTTP and notification code stays in this file; the modules only keep
     // their own caches and expose plain ES5 functions. require() of a file inside the bundle is
     // supported by the Vetro host (it unpacks subfolders before loading the entry file).
     var espn = require('./providers/espn')({
-        getJson: getJson, clean: clean, addLog: addLog, fmtKick: fmtKick, OTHER: OTHER
+        getJson: getJson, clean: clean, addLog: addLog, fmtKick: fmtKick
     });
     var afApi = require('./providers/af')({
         getJson: getJson, clean: clean, byId: byId, COMPS: COMPS,
         getKey: function () { var k = rawCfg().keys || {}; return k.apifootball || ''; }
     });
     var newsApi = require('./news')({
-        getUrl: getUrl, clean: clean, stripTags: stripTags, byId: byId,
+        getUrl: getUrl, clean: clean, cutWord: cutWord, stripTags: stripTags, byId: byId,
         FEEDS: FEEDS, GN: GN, MAX_FEEDS: MAX_FEEDS, MAX_CLUBS: MAX_CLUBS,
         TXT: TXT, E: E, banner: banner, addLog: addLog,
         cfg: cfg, status: status, schedule: schedule, persistHistory: persistHistory,
         isRunning: function () { return running && !stopped; }
     });
+    // Pure ES5 scene builder: it never sends anything and holds no state. Only used when the hub
+    // advertises the feature; an invalid scene is dropped and the normal banner goes out instead.
+    var scenes = require('./scenes');
     // Thin local names keep the polling code below readable and make the move behaviour-neutral.
     function espnTeams(s, l, cb) { return espn.espnTeams(s, l, cb); }
     function compEvents(p, cb) { return espn.compEvents(p, cb); }
-    function espnRaces(cb) { return espn.seasonRaces('racing/f1', cb); }
-    function raceRows(evs) {
-        var out = [], i, e, st;
-        for (i = 0; i < (evs || []).length && out.length < 40; i++) {
-            e = evs[i]; st = (e.status && e.status.type) || {};
-            out.push({
-                id: String(e.id || ''),
-                name: clean(e.name || e.shortName || e.shortDisplayName || ('Race ' + e.id), 80),
-                date: String(e.date || ''), state: String(st.state || ''), past: st.state === 'post'
-            });
-        }
-        out.sort(function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
-        return out;
-    }
     function findMatch(e, s, t, n) { return espn.findMatch(e, s, t, n); }
     function withSummary(p, raw, m, cb) { return espn.withSummary(p, raw, m, cb); }
     function ymd(d) { return espn.ymd(d); }
@@ -266,7 +298,20 @@ module.exports = function (ctx) {
 
     // ---- small helpers --------------------------------------------------------------------------------------------------------
     function clamp(v, lo, hi, def) { var n = parseInt(v, 10); if (!(n >= lo)) { return def; } return n > hi ? hi : n; }
+    // '' means "use the Notification Center default", never a hardcoded mode.
+    function normMode(v, def) { return v === '' ? '' : (allowedModes.indexOf(v) >= 0 ? v : def); }
     function clean(s, max) { return String(s == null ? '' : s).replace(/[\x00-\x1f]/g, ' ').slice(0, max); }
+    // Cut at a word boundary and add an ellipsis: never longer than `max`, never inside a word and
+    // never between the two halves of an emoji. For text that has to fit whole on the screen.
+    function cutWord(s, max) {
+        var str = String(s == null ? '' : s), cut, sp;
+        if (str.length <= max) { return str; }
+        cut = str.slice(0, max > 1 ? max - 1 : 0);
+        if (cut && /[\uD800-\uDBFF]/.test(cut.charAt(cut.length - 1))) { cut = cut.slice(0, -1); }
+        sp = cut.lastIndexOf(' ');
+        if (sp > 0) { cut = cut.slice(0, sp); }
+        return cut + '\u2026';
+    }
     function sendJson(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); }
     // /api/last is meant for widgets and a small read-only site: allow cross-origin reads and
     // never include ctx.config, keys or any secret in the answer.
@@ -385,17 +430,73 @@ module.exports = function (ctx) {
             rq.on('timeout', function () { rq.destroy(); end('timeout'); });
         } catch (e) { end('request failed'); }
     }
+    // The only other call to the hub besides notify: take a finished scene off the screen. Like
+    // localJson it is fire-and-forget; the hub decides whether a scene is really waiting.
+    function localPost(p, obj) {
+        var text = JSON.stringify(obj || {});
+        try {
+            var rq = http.request({
+                host: '127.0.0.1', port: 8099, path: p, method: 'POST', timeout: 4000,
+                headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text) }
+            }, function (r) { if (r && r.resume) { r.resume(); } });
+            rq.on('error', function (e) { addLog('notify', 'error', 'dismiss failed: ' + String(e && e.message || e)); });
+            rq.on('timeout', function () { rq.destroy(); });
+            if (rq.setTimeout) { rq.setTimeout(4000); }
+            rq.write(text);
+            rq.end();
+        } catch (e) { addLog('notify', 'error', 'dismiss failed: ' + String(e && e.message || e)); }
+    }
+    function clearSceneDismiss() {
+        Object.keys(sceneDismiss).forEach(function (k) { clearTimeout(sceneDismiss[k]); });
+        sceneDismiss = {};
+    }
+    // A scene holds itself for `hold` seconds on the hub; when the hub also offers `dismiss` we
+    // remove it explicitly just after the fade. A new event with the same replace key wins.
+    function scheduleDismiss(key, hold) {
+        if (!hasDismiss || !key) { return; }
+        if (sceneDismiss[key]) { clearTimeout(sceneDismiss[key]); }
+        sceneDismiss[key] = setTimeout(function () {
+            delete sceneDismiss[key];
+            if (stopped) { return; }
+            localPost(DISMISS, { source: 'tv-alerts', replace: key });
+        }, (hold + 1) * 1000);
+    }
 
     // ---- banners -------------------------------------------------------------------------------------------------------------
-    // Refresh the list of sounds the installed Notification Center actually knows. Unknown sounds
-    // are silently dropped there, so fall back to `alert` (present in every version) or no sound.
-    function refreshSounds() {
+    // Read the hub's own enums: unknown sounds are silently dropped (fall back to `alert`), and
+    // new look modes (glass, panel, both...) only appear in the panel if the hub offers them.
+    function refreshApi() {
         localJson('/plugins/notification-center/api/api', function (err, d) {
-            if (err || !d || !d.enums || !d.enums.sound) { return; }
-            var list = {}, i;
-            for (i = 0; i < d.enums.sound.length; i++) { list[d.enums.sound[i]] = true; }
-            allowedSounds = list;
+            if (err || !d || !d.enums) { return; }
+            if (d.enums.sound instanceof Array && d.enums.sound.length) {
+                var list = {}, i;
+                for (i = 0; i < d.enums.sound.length; i++) { list[d.enums.sound[i]] = true; }
+                allowedSounds = list;
+            }
+            if (d.enums.mode instanceof Array && d.enums.mode.length) { allowedModes = d.enums.mode.slice(0); }
+            // NC 0.29.0: image2 and highlight for goals. The Shard only sends them if the hub offers them.
+            var features = d.features instanceof Array ? d.features : [];
+            hasImage2 = features.indexOf('image2') >= 0;
+            hasHighlight = features.indexOf('highlight') >= 0;
+            hasSourceTime = features.indexOf('sourceTime') >= 0;
+            hasScene = features.indexOf('scene') >= 0;
+            hasDismiss = features.indexOf('dismiss') >= 0;
+            if (!hasScene) { clearSceneDismiss(); }
         });
+    }
+    // `sourceTime` for the hub, from what the source says. A date and time with its zone becomes milliseconds; without a zone old Node
+    // would guess the zone, so only the date is kept. Anything else gives 0 (no field).
+    function sourceStamp(v) {
+        var m = /^(\d{4}-\d{2}-\d{2})(T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(Z|[+\-]\d{2}:?\d{2})?)?$/.exec(String(v || ''));
+        if (!m) { return 0; }
+        if (!m[3]) { return m[1]; }
+        return Date.parse(m[0]) || 0;
+    }
+    // Open-Meteo gives the reading in the local time of the place, with its offset in seconds.
+    function readingStamp(time, offset) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(time || ''));
+        if (!m || typeof offset !== 'number') { return 0; }
+        return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])) - offset * 1000;
     }
     // Global rate limit across every module. The NC queue has only 5 slots and plays one sound per
     // 0.8 s, so flooding it hides important alerts. Excess banners wait in a small queue, but the
@@ -403,34 +504,70 @@ module.exports = function (ctx) {
     // protection `high` priority bypasses the limit and is never queued.
     var BANNER_MAX_MIN = 4, BANNER_GAP = 1000, BANNER_QUEUE_MAX = 12;
     var sendTimes = [], bannerQueue = [], bannerTimer = null;
+    var lastSent = null;   // last notification the hub accepted, for the panel's "On the TV" preview
     // The Notification Center says whether it took the notification. A network error, a timeout, a 5xx, a 429 or an answer "failed" is tried again
-    // (3 times at most, waiting what the hub asks); a 400 or 403 is not. stop() cancels what still waits.
-    var NC_TRIES = 3, NC_WAIT = 30000, retryTimers = [];
-    function clearRetries() { retryTimers.forEach(function (t) { clearTimeout(t); }); retryTimers = []; }
-    function bannerSend(text, tries) {
+    // (3 times at most); a 400 or 403 is not. A retry goes back to the main banner queue (4/min, 1 s gap) with a `notBefore` taken from
+    // Retry-After: there is no private retry timer to cancel, and an item is never sent after its ttl. stop() empties the queue and its timer.
+    var NC_TRIES = 3, NC_WAIT = 30000, NC_RETRY_MAX = 300000;
+    // Match alerts can be held back so the announcement does not get ahead of the picture.
+    var alertDelayTimers = [];
+    function clearAlertDelays() { alertDelayTimers.forEach(function (t) { clearTimeout(t); }); alertDelayTimers = []; }
+    function ttlExpired(item) { return item.ttl > 0 && Date.now() - item.createdAt >= item.ttl * 1000; }
+    function requeueBanner(item) {
+        while (bannerQueue.length >= BANNER_QUEUE_MAX) {
+            bannerQueue.shift();
+            addLog('notify', 'queue', 'banner queue full (' + BANNER_QUEUE_MAX + '): oldest banner dropped');
+        }
+        bannerQueue.push(item);
+    }
+    function bannerSend(item) {
         if (stopped) { return; }
-        var done = false;
-        tries = tries || 0;
+        var text = item.text, tries = item.tries || 0, done = false;
         function fail(e, again) {
             if (done) { return; }
             done = true;
-            var retry = again > 0 && tries < NC_TRIES && !stopped;
-            addLog('notify', 'error', String(e && e.message || e || 'notify failed') + (retry ? ' (will try again)' : ''));
+            var retry = again > 0 && tries + 1 < NC_TRIES && !stopped && !ttlExpired(item);
+            addLog('notify', 'error', String(e && e.message || e || 'notify failed') + (retry ? ' (will retry via queue)' : ''));
             if (!retry) { return; }
-            var timer = setTimeout(function () {
-                retryTimers.splice(retryTimers.indexOf(timer), 1);
-                bannerSend(text, tries + 1);
-            }, again);
-            retryTimers.push(timer);
+            // Same notification, one more attempt. It re-enters the normal queue instead of using a
+            // private timer, so the 4/minute and 1 s rules still apply to every retry as well.
+            requeueBanner({ text: text, high: item.high, ttl: item.ttl, createdAt: item.createdAt,
+                tries: tries + 1, notBefore: Date.now() + Math.max(100, Math.min(again, NC_RETRY_MAX)) });
+            drainBannerQueue();
         }
         function answer(code, raw) {
             var j = null, wait;
             try { j = JSON.parse(raw); } catch (e) { j = null; }
+            // A 400 on a scene request is not retried as-is: the hub says the scene is invalid,
+            // so deliver the ordinary banner instead. `fallback` exists only on scene requests.
+            if ((code === 400 && item.fallback) || (j && j.status === 'failed')) {
+                if (item.fallback) {
+                    done = true;
+                    addLog('notify', 'scene', 'scene refused by the hub, sending the normal banner');
+                    requeueBanner({ text: item.fallback, high: item.high, ttl: item.ttl,
+                        createdAt: item.createdAt, tries: 0, notBefore: 0 });
+                    drainBannerQueue();
+                    return;
+                }
+            }
             if (code && code !== 200) {
                 wait = code === 429 ? (j && j.retryAfter > 0 ? Math.min(j.retryAfter, 300) * 1000 : NC_WAIT) : (code >= 500 ? NC_WAIT : 0);
                 return fail('http ' + code + (j && j.error ? ': ' + j.error : ''), wait);
             }
             if (j && j.status === 'failed') { return fail('Notification Center: ' + (j.reason || 'failed'), NC_WAIT); }
+            // The hub accepted it: remember exactly what is now on the TV for the panel preview.
+            var sent = {};
+            try { sent = JSON.parse(text) || {}; } catch (e) { sent = {}; }
+            lastSent = {
+                at: Date.now(), title: String(sent.title || '').slice(0, 40),
+                message: String(sent.message || '').slice(0, 200),
+                status: (j && j.status) || 'queued', category: String(sent.category || '')
+            };
+            // A queued scene starts its hold when it is shown; dismissing it from the send time
+            // could cut it short. Dismiss only what the hub says is on screen.
+            if (sent.scene && sent.replace && (!j || !j.status || j.status === 'shown')) {
+                scheduleDismiss(sent.replace, sent.scene.hold || SCENE_HOLD);
+            }
             done = true;
         }
         try {
@@ -464,20 +601,48 @@ module.exports = function (ctx) {
         var fired = bannerTimer;
         bannerTimer = null;
         clearTimeout(fired);
-        var now = Date.now(), wait;
+        var now = Date.now(), wait = 0, i, item, picked, retryWait;
         while (sendTimes.length && now - sendTimes[0] >= 60000) { sendTimes.shift(); }
         while (bannerQueue.length) {
             if (sendTimes.length >= BANNER_MAX_MIN) { break; }
             if (sendTimes.length && now - sendTimes[sendTimes.length - 1] < BANNER_GAP) { break; }
-            bannerSend(bannerQueue.shift().text);
+            // A notification whose ttl has passed is stale: never deliver it, not even a retry.
+            for (i = 0; i < bannerQueue.length; i++) {
+                if (ttlExpired(bannerQueue[i])) {
+                    bannerQueue.splice(i, 1);
+                    addLog('notify', 'queue', 'banner ttl expired, dropped');
+                    i--;
+                }
+            }
+            if (!bannerQueue.length) { break; }
+            // Retries carry a notBefore (Retry-After). Waiting ones must not block fresh banners.
+            picked = -1;
+            for (i = 0; i < bannerQueue.length; i++) {
+                if (!bannerQueue[i].notBefore || bannerQueue[i].notBefore <= now) { picked = i; break; }
+            }
+            if (picked < 0) { break; }
+            item = bannerQueue.splice(picked, 1)[0];
+            bannerSend(item);
             sendTimes.push(Date.now());
             now = Date.now();
         }
         if (bannerQueue.length) {
-            wait = sendTimes.length >= BANNER_MAX_MIN ?
-                Math.max(100, 60000 - (now - sendTimes[0])) :
-                Math.max(100, BANNER_GAP - (now - sendTimes[sendTimes.length - 1]));
-            bannerTimer = setTimeout(drainBannerQueue, wait);
+            if (sendTimes.length >= BANNER_MAX_MIN) { wait = Math.max(100, 60000 - (now - sendTimes[0])); }
+            else if (sendTimes.length) { wait = Math.max(100, BANNER_GAP - (now - sendTimes[sendTimes.length - 1])); }
+            // Wake up at the earliest Retry-After of the items that are still waiting.
+            for (i = 0; i < bannerQueue.length; i++) {
+                item = bannerQueue[i];
+                if (item.notBefore && item.notBefore > now) {
+                    retryWait = Math.max(100, item.notBefore - now);
+                    wait = wait ? Math.min(wait, retryWait) : retryWait;
+                }
+            }
+            if (wait) {
+                // A synchronous notify failure can re-enter this function and schedule a timer of
+                // its own; do not leave that handle behind when setting the next one.
+                clearTimeout(bannerTimer);
+                bannerTimer = setTimeout(drainBannerQueue, wait);
+            }
         }
     }
     // Notification Center 0.8.0: `source` labels the origin, `sound` plays a chime, `group:false`
@@ -485,26 +650,54 @@ module.exports = function (ctx) {
     function banner(title, message, level, icon, seconds, opts) {
         if (stopped) { return; }
         opts = opts || {};
+        // Regra 4: sound, volume, mode and duration go out only when the user chose them in the
+        // Shard. An empty/zero value means "Notification Center default" and the field is omitted.
         var body = {
             title: clean(title, 40), message: clean(message, 200), level: level, icon: icon || '',
-            mode: opts.mode || 'banner', duration: seconds, source: 'tv-alerts', category: opts.category || 'sport'
+            source: 'tv-alerts', category: opts.category || 'sport'
         };
+        if (opts.mode) { body.mode = opts.mode; }
+        if (seconds > 0) { body.duration = seconds; }
         if (opts.sound) {
             var snd = opts.sound;
             if (allowedSounds && !allowedSounds[snd]) { snd = allowedSounds.alert ? 'alert' : ''; }
             if (snd) { body.sound = snd; }
         }
         if (opts.group === false) { body.group = false; }
+        if (opts.ttl >= 1) { body.ttl = Math.min(3600, Math.floor(opts.ttl)); }
         if (opts.volume >= 10 && opts.volume <= 100) { body.volume = opts.volume; }
         if (opts.theme === 'sport' || opts.theme === 'news') { body.theme = opts.theme; }
         // NC 0.8+: a PNG URL becomes the icon of the overlay bar; the emoji `icon` stays as fallback.
         if (opts.image && /^https?:\/\//.test(opts.image) && opts.image.length <= 290) { body.image = opts.image; }
+        // NC 0.29+: away crest next to the home one; NC 0.30+: the crest of the scorer fades in and out.
+        if (hasImage2 && opts.image2 && /^https?:\/\//.test(opts.image2) && opts.image2.length <= 290) { body.image2 = opts.image2; }
+        if (hasHighlight && opts.highlight && body.image) { body.highlight = opts.highlight; }
+        if (hasSourceTime && opts.sourceTime) { body.sourceTime = opts.sourceTime; }
         // NC 0.13+: high priority goes first and is shown even during quiet hours (civil protection).
         if (opts.priority === 'high') { body.priority = 'high'; }
-        var item = { text: JSON.stringify(body), high: opts.priority === 'high' };
+        // `createdAt` and `ttl` travel with the item: a retry is never sent after the point where
+        // the notification stops being meaningful (the hub's ttl, or one hour when none was given).
+        var item = { text: JSON.stringify(body), high: opts.priority === 'high',
+            ttl: opts.ttl >= 1 ? Math.min(3600, Math.floor(opts.ttl)) : 3600,
+            createdAt: Date.now(), tries: 0, notBefore: 0 };
+        // NC 0.31+: a scene is extra data on the same notification. The plain body above is kept
+        // untouched as the fallback: an old hub ignores `scene`, and a refusal is answered with
+        // the normal banner instead of losing the alert.
+        var scene = hasScene && opts.scene && opts.scene.ok ? opts.scene : null;
+        if (scene) {
+            item.fallback = JSON.stringify(body);
+            body.scene = scene.body.scene;
+            body.lane = scene.body.lane;
+            body.replace = scene.body.replace;
+            if (scene.body.image3) { body.image3 = scene.body.image3; }
+            delete body.mode;
+            delete body.duration;
+            delete body.highlight;
+            item.text = JSON.stringify(body);
+        }
         if (item.high) {
             // Emergency notices never wait behind routine banners.
-            bannerSend(item.text);
+            bannerSend(item);
             sendTimes.push(Date.now());
             drainBannerQueue();
             return;
@@ -521,13 +714,32 @@ module.exports = function (ctx) {
     // ever unknown, so this list does not depend on the NC version.
     var SOUND = {
         goal: 'reward', against: 'reward', cardR: 'reward', cardY: 'reward', sub: 'reward', var: 'reward',
-        penalty: 'reward', penMiss: 'reward', start: 'reward', half: 'reward', end: 'reward', score: 'reward', race: 'reward'
+        penalty: 'reward', penMiss: 'reward', start: 'reward', half: 'reward', end: 'reward'
     };
     function lineOf(m) {
-        if (m.race) { return clean(m.desc + ' \u00B7 ' + m.home.name, 160); }
         return clean(m.home.name + ' ' + m.home.score + '-' + m.away.score + ' ' + m.away.name + (m.clock ? ' (' + m.clock + ')' : ''), 160);
     }
-    // `w` is a watch: { key, name, teamId, alerts, goalSeconds, otherSeconds, sound, mode, lang }.
+    // Goals, cards, half-time and full time can be held back to match the broadcast; kick-off,
+    // substitutions, penalties, disallowed goals and score updates go out straight away. The
+    // Notification Center never sees the delay: it is entirely a Shard-side timer.
+    var DELAYED_KINDS = { goal: 1, against: 1, cardY: 1, cardR: 1, half: 1, end: 1 };
+    function sendAnnouncement(kind, w, title, msg, level, icon, seconds, opts) {
+        var delay = DELAYED_KINDS[kind] ? (w.alertDelay || 0) : 0;
+        if (delay <= 0) {
+            banner(title, msg, level, icon, seconds, opts);
+            addLog('sport', kind, title + ' - ' + msg);
+            return;
+        }
+        var timer = setTimeout(function () {
+            var i = alertDelayTimers.indexOf(timer);
+            if (i >= 0) { alertDelayTimers.splice(i, 1); }
+            if (stopped) { return; }
+            banner(title, msg, level, icon, seconds, opts);
+            addLog('sport', kind, title + ' - ' + msg);
+        }, delay * 1000);
+        alertDelayTimers.push(timer);
+    }
+    // `w` is a watch: { key, name, teamId, alerts, goalSeconds, otherSeconds, sound, mode, lang, alertDelay }.
     function announce(kind, w, m, ex) {
         ex = ex || {};
         var t = TXT[w.lang], line = lineOf(m), s = w.otherSeconds, title = '', level = 'info', icon = '', msg = line;
@@ -542,7 +754,7 @@ module.exports = function (ctx) {
         else if (kind === 'against') {
             title = t.against + (ex.team || '?');
             if (ex.player) { title += ' ' + clean(ex.player, 16); }
-            level = 'warn'; icon = E.net;
+            level = 'warn'; icon = E.net; s = w.goalSeconds;   // a goal stays on screen as long as ours
         }
         else if (kind === 'cardY') { title = t.cardY + (ex.team ? ' \u00B7 ' + ex.team : ''); level = 'warn'; icon = E.yellow; }
         else if (kind === 'cardR') { title = t.cardR + (ex.team ? ' \u00B7 ' + ex.team : ''); level = 'alert'; icon = E.red; }
@@ -552,17 +764,42 @@ module.exports = function (ctx) {
         else if (kind === 'penMiss') { title = t.penMiss; level = 'warn'; icon = E.no; }
         else if (kind === 'start') { title = t.start; icon = E.whistle; }
         else if (kind === 'half') { title = t.half; icon = E.pause; }
-        else if (kind === 'score') { title = t.score; icon = E.star; }
         else { title = t.end; icon = E.flag; }
-        banner(title, msg, level, icon, s, {
-            category: (kind === 'goal' || kind === 'against' || kind === 'score') ? 'goal' : 'sport',
-            sound: w.sound ? (SOUND[kind] || 'chime') : '',
+        // Both crests, home on the left, when the hub takes them and both exist; a goal highlights the side that scored.
+        var img = w.logo || '', img2 = '', hl = '';
+        if (hasImage2) {
+            var homeLogo = logoFor(w.kind, w.provider, w.sport, m.home.id), awayLogo = logoFor(w.kind, w.provider, w.sport, m.away.id);
+            if (homeLogo && awayLogo) {
+                img = homeLogo; img2 = awayLogo;
+                if (kind === 'goal' || kind === 'against') { hl = (kind === 'goal') === (String(m.home.id) === String(w.teamId)) ? 'image' : 'image2'; }
+            }
+        }
+        // A match event can be drawn as a scene when the hub offers it and the user picked a
+        // layout. The Shard still builds the ordinary notification: it is the fallback if the hub
+        // is old, refuses the scene, or the scene cannot be built from this match.
+        var sc = null;
+        if (hasScene && w.goalLayout && w.goalLayout !== 'bar' && SCENE_KINDS[kind]) {
+            var vw = matchView(m, kind === 'var' ? 'varNo' : kind, ex, function (id) {
+                return logoFor(w.kind, w.provider, w.sport, id);
+            });
+            sc = scenes.build(vw, { layout: w.goalLayout, hold: SCENE_HOLD, key: w.key });
+            if (!sc.ok) { addLog('sport', 'scene', 'scene not sent: ' + sc.error); sc = null; }
+        }
+        sendAnnouncement(kind, w, title, msg, level, icon, s, {
+            category: (kind === 'goal' || kind === 'against') ? 'goal' : 'sport',
+            // The chosen sound name (or '' = hub default). Legacy boolean true was migrated to 'soft'.
+            sound: w.sound || '',
             group: false,
             mode: w.mode,
-            image: w.logo || '',
-            volume: w.volume
+            scene: sc,
+            ttl: sc ? sc.body.ttl : 0,
+            image: img,
+            image2: img2,
+            highlight: hl,
+            volume: w.volume,
+            // The time of the event when the provider gives it; the scheduled kick-off only for the kick-off alert. Tests have neither.
+            sourceTime: sourceStamp(ex.at) || (kind === 'start' ? sourceStamp(m.date) : 0)
         });
-        addLog('sport', kind, title + ' - ' + msg);
     }
 
     var PROVIDERS = {
@@ -572,6 +809,8 @@ module.exports = function (ctx) {
 
     // ---- config ----------------------------------------------------------------------------------------------------------------
     function rawCfg() { return ctx.config.get() || {}; }
+    // A club is polled only in the competitions saved for it (an explicitly empty list stays empty). An old config
+    // that has no `comps` at all keeps the previous behaviour: the club's league, the cups of its country and the European ones.
     function compsForClub(league) {
         var lg = byId(COMPS, league), country = lg ? lg.country : '';
         var out = [], i;
@@ -585,11 +824,10 @@ module.exports = function (ctx) {
         var id = String(x.id || '');
         if (!/^\d{1,8}$/.test(id)) { return null; }
         var lg = byId(COMPS, String(x.league || ''));
-        var comps = [], i, src = Array.isArray(x.comps) ? x.comps : [];
+        var comps = [], i, src = Array.isArray(x.comps) ? x.comps : (lg ? compsForClub(lg.id) : []);
         for (i = 0; i < src.length && comps.length < MAX_COMPS; i++) {
             if (byId(COMPS, String(src[i])) && comps.indexOf(String(src[i])) < 0) { comps.push(String(src[i])); }
         }
-        if (!comps.length && lg) { comps = compsForClub(lg.id); }
         // Optional per-club overrides: when absent, the global football alerts apply.
         var alerts = null;
         if (x.alerts && typeof x.alerts === 'object') {
@@ -604,24 +842,6 @@ module.exports = function (ctx) {
             comps: comps, news: x.news === true, alerts: alerts
         };
     }
-    function normPick(x) {
-        if (!x || typeof x !== 'object') { return null; }
-        var sp = String(x.sport || '');
-        if (!OTHER.hasOwnProperty(sp)) { return null; }
-        var id = String(x.teamId || '');
-        if (OTHER[sp].teams) {
-            if (!/^\d{1,8}$/.test(id)) { return null; }
-        } else if (id && !/^[A-Za-z0-9_-]{1,20}$/.test(id)) {
-            id = '';   // a non-team pick may carry an ESPN event id; bad values fall back to the name
-        }
-        return {
-            sport: sp, league: clean(x.league || sp, 20), teamId: id,
-            name: clean(x.name || OTHER[sp].label, 40)
-        };
-    }
-    // Identity of a pick. Two teams of the same sport are different picks; a race is identified by
-    // its ESPN event id (older configs only have a name, which is then used instead).
-    function pickKey(p) { return p.sport + '|' + (p.teamId || clean(p.name, 40)); }
     // A custom place is just a name and coordinates, added from the panel by searching Open-Meteo's
     // geocoder. The id comes from that geocoder (`c` + its numeric id), so a name can be typed in
     // Portuguese and the coordinates are never guessed by the user.
@@ -640,34 +860,35 @@ module.exports = function (ctx) {
         var id = String(x.id || '');
         if (!/^\d{1,8}$/.test(id)) { return null; }
         var level = ['info', 'ok', 'warn', 'alert'].indexOf(String(x.level || '')) >= 0 ? String(x.level) : 'ok';
-        var logo = 'https://a.espncdn.com/i/teamlogos/soccer/500/' + id + '.png';
         return {
             id: id, name: clean(x.name || id, 30), level: level,
             msg: clean(x.msg || '', 120),
-            logo: logo
+            logo: 'https://a.espncdn.com/i/teamlogos/soccer/500/' + id + '.png' // built from the id only, never taken from the config
         };
     }
     function cfg() {
         var r = rawCfg(), d = DEFAULTS, o = {
             lang: r.lang === 'pt' ? 'pt' : 'en',
-            modules: {}, football: {}, others: {}, weather: {}, news: {}
+            modules: {}, football: {}, weather: {}, news: {}
         };
         var m = r.modules || {}, f = {}, ob = {}, w = r.weather || {}, n = r.news || {};
         o.modules.sport = typeof m.sport === 'boolean' ? m.sport : d.modules.sport;
         o.modules.weather = typeof m.weather === 'boolean' ? m.weather : d.modules.weather;
         o.modules.news = typeof m.news === 'boolean' ? m.news : d.modules.news;
 
-        var cv = r.civ && typeof r.civ === 'object' ? r.civ : {};
+        var savedCiv = !!(r.civ && typeof r.civ === 'object'), cv = savedCiv ? r.civ : {};
         o.civ = {
-            enabled: !(cv.enabled === false),
+            // A fresh install has civil protection off. An installation that already saved a `civ`
+            // block keeps exactly what it had, including the old implicit "on" without the field.
+            enabled: savedCiv ? !(cv.enabled === false) : d.civ.enabled,
             district: byId(CIV_AREAS, cv.district) ? cv.district : d.civ.district,
             levels: {}, anepc: !(cv.anepc === false), news: cv.news === true,
             keywords: clean(cv.keywords == null ? d.civ.keywords : cv.keywords, 220),
             interval: clamp(cv.interval, 5, 240, d.civ.interval),
-            seconds: clamp(cv.seconds, 3, 60, d.civ.seconds),
-            sound: !(cv.sound === false),
-            mode: byId(MODES, cv.mode) ? cv.mode : d.civ.mode,
-            volume: clamp(cv.volume, 10, 100, d.civ.volume)
+            seconds: clamp(cv.seconds, 0, 60, d.civ.seconds),
+            sound: normSound(cv.sound),
+            mode: normMode(cv.mode, d.civ.mode),
+            volume: clamp(cv.volume, 0, 100, d.civ.volume)
         };
         Object.keys(d.civ.levels).forEach(function (k) {
             o.civ.levels[k] = typeof (cv.levels && cv.levels[k]) === 'boolean' ? cv.levels[k] : d.civ.levels[k];
@@ -680,19 +901,21 @@ module.exports = function (ctx) {
             if (sc) { o.sim.clubs.push(sc); }
         }
 
-        // 0.4.0 keeps `football`/`others`. Older configs had one team under `sport` (0.2-0.3) or
+        // 0.4.0 keeps `football`. Older configs had one team under `sport` (0.2-0.3) or
         // flat at the root (0.1); both are converted to a single club, never dropped.
         if (r.football && typeof r.football === 'object') {
             f = r.football;
         } else if (r.sport && typeof r.sport === 'object') {
             f = { provider: r.sport.provider, clubs: [], alerts: r.sport.on, goalSeconds: r.sport.goalSeconds,
-                otherSeconds: r.sport.otherSeconds, sound: r.sport.sound, mode: r.sport.mode };
+                otherSeconds: r.sport.otherSeconds, sound: r.sport.sound, mode: r.sport.mode,
+                alertDelay: r.sport.alertDelay };
             if (r.sport.teamId) {
                 f.clubs = [{ id: r.sport.teamId, name: r.sport.teamName, league: r.sport.league, news: false }];
             }
         } else if (r.teamId) {
             f = { provider: r.provider, clubs: [{ id: r.teamId, name: r.teamName, league: r.league, news: false }],
-                alerts: r.on, goalSeconds: r.goalSeconds, otherSeconds: r.otherSeconds, sound: r.sound, mode: r.mode };
+                alerts: r.on, goalSeconds: r.goalSeconds, otherSeconds: r.otherSeconds, sound: r.sound, mode: r.mode,
+                alertDelay: r.alertDelay };
         }
         o.football.provider = PROVIDERS.hasOwnProperty(f.provider) ? f.provider : d.football.provider;
         o.football.clubs = [];
@@ -705,31 +928,17 @@ module.exports = function (ctx) {
         Object.keys(d.football.alerts).forEach(function (k) {
             o.football.alerts[k] = typeof (f.alerts && f.alerts[k]) === 'boolean' ? f.alerts[k] : d.football.alerts[k];
         });
-        o.football.goalSeconds = clamp(f.goalSeconds, 5, 60, d.football.goalSeconds);
-        o.football.otherSeconds = clamp(f.otherSeconds, 3, 30, d.football.otherSeconds);
-        o.football.sound = !(f.sound === false);
-        o.football.mode = byId(MODES, f.mode) ? f.mode : d.football.mode;
-        o.football.volume = clamp(f.volume, 10, 100, d.football.volume);
+        o.football.goalSeconds = clamp(f.goalSeconds, 0, 60, d.football.goalSeconds);
+        o.football.otherSeconds = clamp(f.otherSeconds, 0, 30, d.football.otherSeconds);
+        o.football.alertDelay = clamp(f.alertDelay, 0, 120, d.football.alertDelay);
+        o.football.goalLayout = GOAL_LAYOUTS.indexOf(f.goalLayout) >= 0 ? f.goalLayout : d.football.goalLayout;
+        o.football.sound = normSound(f.sound);
+        o.football.mode = normMode(f.mode, d.football.mode);
+        o.football.volume = clamp(f.volume, 0, 100, d.football.volume);
         o.football.nextGame = {
             enabled: !(f.nextGame && f.nextGame.enabled === false),
             minutes: clamp(f.nextGame && f.nextGame.minutes, 0, 120, d.football.nextGame.minutes)
         };
-
-        ob = r.others && typeof r.others === 'object' ? r.others : {};
-        o.others.picks = [];
-        var picks = Array.isArray(ob.picks) ? ob.picks : [], p, seenPicks = {};
-        for (i = 0; i < picks.length && o.others.picks.length < MAX_PICKS; i++) {
-            p = normPick(picks[i]);
-            if (p && !seenPicks[pickKey(p)]) { seenPicks[pickKey(p)] = true; o.others.picks.push(p); }
-        }
-        o.others.alerts = {};
-        Object.keys(d.others.alerts).forEach(function (k) {
-            o.others.alerts[k] = typeof (ob.alerts && ob.alerts[k]) === 'boolean' ? ob.alerts[k] : d.others.alerts[k];
-        });
-        o.others.seconds = clamp(ob.seconds, 3, 30, d.others.seconds);
-        o.others.sound = !(ob.sound === false);
-        o.others.mode = byId(MODES, ob.mode) ? ob.mode : d.others.mode;
-        o.others.volume = clamp(ob.volume, 10, 100, d.others.volume);
 
         o.weather.custom = [];
         var cps = Array.isArray(w.custom) ? w.custom : [], cp, seenCp = {};
@@ -739,10 +948,10 @@ module.exports = function (ctx) {
         }
         o.weather.place = byId(allPlaces(o), w.place) ? w.place : d.weather.place;
         o.weather.interval = clamp(w.interval, 5, 240, d.weather.interval);
-        o.weather.seconds = clamp(w.seconds, 3, 30, d.weather.seconds);
-        o.weather.sound = w.sound === true;
-        o.weather.mode = byId(MODES, w.mode) ? w.mode : d.weather.mode;
-        o.weather.volume = clamp(w.volume, 10, 100, d.weather.volume);
+        o.weather.seconds = clamp(w.seconds, 0, 30, d.weather.seconds);
+        o.weather.sound = normSound(w.sound);
+        o.weather.mode = normMode(w.mode, d.weather.mode);
+        o.weather.volume = clamp(w.volume, 0, 100, d.weather.volume);
         o.weather.provider = byId(WEATHER_PROVIDERS, w.provider) ? w.provider : d.weather.provider;
         o.weather.when = byId(WEATHER_WHEN, w.when) ? w.when : d.weather.when;
         var wp = w.proactive || {}, dwp = d.weather.proactive;
@@ -764,21 +973,19 @@ module.exports = function (ctx) {
         }
         if (!o.news.feeds.length) { o.news.feeds = d.news.feeds.slice(0); }
         o.news.interval = clamp(n.interval, 5, 240, d.news.interval);
-        o.news.seconds = clamp(n.seconds, 3, 30, d.news.seconds);
+        o.news.seconds = clamp(n.seconds, 0, 30, d.news.seconds);
         o.news.count = clamp(n.count, 1, 3, d.news.count);
-        o.news.sound = n.sound === true;
-        o.news.mode = byId(MODES, n.mode) ? n.mode : d.news.mode;
-        o.news.volume = clamp(n.volume, 10, 100, d.news.volume);
+        o.news.sound = normSound(n.sound);
+        o.news.mode = normMode(n.mode, d.news.mode);
+        o.news.volume = clamp(n.volume, 0, 100, d.news.volume);
         return o;
     }
     function publicCfg() {
         var o = cfg(), keys = rawCfg().keys || {};
         o.version = VERSION;
         o.maxClubs = MAX_CLUBS;
-        o.maxPicks = MAX_PICKS;
         o.hasKey = !!keys.apifootball;
         o.providers = Object.keys(PROVIDERS).map(function (k) { return { id: k, label: PROVIDERS[k].label, needsKey: PROVIDERS[k].needsKey }; });
-        o.otherSports = Object.keys(OTHER).map(function (k) { return { id: k, label: OTHER[k].label, teams: OTHER[k].teams }; });
         o.comps = COMPS;
         o.clubLeagues = CLUB_LEAGUES.map(function (id) { var c = byId(COMPS, id); return { id: id, name: c ? c.name : id }; });
         o.places = allPlaces(o);
@@ -786,7 +993,10 @@ module.exports = function (ctx) {
         o.weatherProviders = WEATHER_PROVIDERS;
         o.weatherWhen = WEATHER_WHEN;
         o.feeds = FEEDS;
-        o.modes = MODES;
+        o.modes = allowedModes.slice(0);
+        o.sounds = allowedSounds || [];   // for the Sound selects in the panel
+        o.goalLayouts = GOAL_LAYOUTS.slice(0);
+        o.scene = hasScene;               // the panel hides the layout card on an old hub
         return o;
     }
     // Public, read-only view of the last known state. Only status lines and match baselines:
@@ -801,9 +1011,9 @@ module.exports = function (ctx) {
         return out;
     }
 
-    // ---- watches: one per club and per other-sport pick ----------------------------------------------------------------
+    // ---- watches: one per club ----------------------------------------------------------------
     function buildWatches(c) {
-        var out = [], i, cl, p, sp;
+        var out = [], i, cl;
         for (i = 0; i < c.football.clubs.length; i++) {
             cl = c.football.clubs[i];
             out.push({
@@ -812,21 +1022,8 @@ module.exports = function (ctx) {
                 alerts: cl.alerts || c.football.alerts, goalSeconds: c.football.goalSeconds,
                 otherSeconds: c.football.otherSeconds, sound: c.football.sound,
                 mode: c.football.mode, lang: c.lang, volume: c.football.volume,
+                alertDelay: c.football.alertDelay, goalLayout: c.football.goalLayout,
                 logo: logoFor('club', c.football.provider, 'soccer', cl.id)
-            });
-        }
-        for (i = 0; i < c.others.picks.length; i++) {
-            p = c.others.picks[i];
-            sp = OTHER[p.sport];
-            out.push({
-                // One watch per pick, even for two teams of the same sport. Race picks have no
-                // team id, so use the (unique) name instead of the shared "all" key.
-                key: 'other:' + p.sport + ':' + (p.teamId || clean(p.name, 30)), kind: 'other', provider: 'espn',
-                sport: p.sport, league: p.league, comps: [sp.espn], teamId: p.teamId, name: p.name,
-                alerts: c.others.alerts, goalSeconds: c.others.seconds,
-                otherSeconds: c.others.seconds, sound: c.others.sound,
-                mode: c.others.mode, lang: c.lang, volume: c.others.volume,
-                logo: logoFor('other', 'espn', p.sport, p.teamId)
             });
         }
         return out;
@@ -850,6 +1047,26 @@ module.exports = function (ctx) {
     // ---- persisted warnings and next-fixture hints -----------------------------------------------------------------------------
     // The warning must survive a Shard or TV restart: keep the already-warned fixture ids in
     // ctx.config (memory-only used to repeat the banner inside the pre-kick-off window).
+    // Only write to ctx.config when the content actually changed. Key order must not count as a
+    // change, so compare values recursively instead of comparing JSON strings.
+    function sameValue(a, b) {
+        var ka, kb, i;
+        if (a === b) { return true; }
+        if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') { return false; }
+        if (Array.isArray(a) !== Array.isArray(b)) { return false; }
+        ka = Object.keys(a); kb = Object.keys(b);
+        if (ka.length !== kb.length) { return false; }
+        for (i = 0; i < ka.length; i++) {
+            if (!Object.prototype.hasOwnProperty.call(b, ka[i]) || !sameValue(a[ka[i]], b[ka[i]])) { return false; }
+        }
+        return true;
+    }
+    function configChanged(store, key, newValue) { return !sameValue(store[key], newValue); }
+    function withoutAt(v) {
+        var o = {}, k;
+        for (k in v) { if (k !== 'at' && v.hasOwnProperty(k)) { o[k] = v[k]; } }
+        return o;
+    }
     function persistNextWarned() {
         var store = rawCfg(), prev = store.nextNotified || {}, keys = Object.keys(nextWarned);
         var out = {}, i, list;
@@ -860,9 +1077,11 @@ module.exports = function (ctx) {
             out = {};
             for (i = 0; i < 20; i++) { out[list[i]] = prev[list[i]] || Date.now(); }
         }
-        store.nextNotified = out;
-        try { ctx.config.set(store); }
-        catch (e) { addLog('sport', 'error', 'persist warning: ' + String(e && e.message || e)); }
+        if (configChanged(store, 'nextNotified', out)) {
+            store.nextNotified = out;
+            try { ctx.config.set(store); }
+            catch (e) { addLog('sport', 'error', 'persist warning: ' + String(e && e.message || e)); }
+        }
     }
     function persistWeatherWarned() {
         var store = rawCfg(), prev = store.weatherNotified || {}, keys = Object.keys(weatherWarned);
@@ -874,9 +1093,11 @@ module.exports = function (ctx) {
             out = {};
             for (i = 0; i < 60; i++) { out[list[i]] = prev[list[i]] || Date.now(); }
         }
-        store.weatherNotified = out;
-        try { ctx.config.set(store); }
-        catch (e) { addLog('weather', 'error', 'persist alert: ' + String(e && e.message || e)); }
+        if (configChanged(store, 'weatherNotified', out)) {
+            store.weatherNotified = out;
+            try { ctx.config.set(store); }
+            catch (e) { addLog('weather', 'error', 'persist alert: ' + String(e && e.message || e)); }
+        }
     }
     function loadWeatherWarned() {
         var saved = rawCfg().weatherNotified || {}, k;
@@ -895,9 +1116,11 @@ module.exports = function (ctx) {
             hints = espn.hints();
         }
         for (i = 0; i < keys.length; i++) { out[keys[i]] = hints[keys[i]]; }
-        store.nextHints = out;
-        try { ctx.config.set(store); }
-        catch (e) { addLog('sport', 'error', 'persist next hints: ' + String(e && e.message || e)); }
+        if (configChanged(store, 'nextHints', out)) {
+            store.nextHints = out;
+            try { ctx.config.set(store); }
+            catch (e) { addLog('sport', 'error', 'persist next hints: ' + String(e && e.message || e)); }
+        }
     }
     function loadNextHints() {
         var saved = rawCfg().nextHints || {};
@@ -911,7 +1134,7 @@ module.exports = function (ctx) {
         persistNextWarned();
         var msg = g.home + ' \u00D7 ' + g.away + ' \u00B7 ' + g.line;
         banner(TITLE_PRE, msg, 'info', E.whistle, w.otherSeconds,
-            { category: 'reminder', sound: w.sound ? 'reward' : '', group: false, mode: w.mode, image: w.logo || '', volume: w.volume });
+            { category: 'reminder', sound: w.sound || '', group: false, mode: w.mode, image: w.logo || '', volume: w.volume });
         addLog('sport', 'next', msg);
     }
     function checkNext(ws) {
@@ -954,7 +1177,10 @@ module.exports = function (ctx) {
         var side = ev.teamId === m.home.id ? m.home : m.away;
         var mine = ev.teamId === w.teamId;
         var team = mine ? w.name : side.short;
-        var ex = { player: ev.player, minute: ev.minute, detail: ev.detail, team: team };
+        // `side` is the side of the match that produced the event (home/away), used by the scene
+        // to pulse that strip and crest; it is not the same as "my club".
+        var ex = { player: ev.player, minute: ev.minute, detail: ev.detail, team: team, at: ev.at,
+            side: ev.teamId === m.home.id ? 'home' : 'away', league: m.league };
         if (ev.kind === 'goal') {
             if (!once('ev|' + m.id + '|' + evKey(ev))) { return; }
             announce(mine ? 'goal' : 'against', w, m, ex); return;
@@ -985,24 +1211,21 @@ module.exports = function (ctx) {
         // A baseline written by an older version may lack `keys`. Treat it as an empty one instead
         // of throwing inside an async provider callback (which used to stall sport polling forever).
         if (prev && !prev.keys) { prev = { keys: {}, our: 0, opp: 0, state: prev.state || '' }; }
-        watchStatus[w.key] = { line: lineOf(m), state: m.desc, at: Date.now(), error: '' };
+        // A match finished more than an hour ago leaves the panel and the dashboard (the source gives the kick-off, not the end).
+        var kicked = Date.parse(m.date || ''), over = m.state === 'post' && kicked > 0 && Date.now() - kicked > OVER_MS;
+        watchStatus[w.key] = { line: over ? '' : lineOf(m), state: over ? '' : m.desc, at: Date.now(), error: '' };
         if (m.state === 'in' || m.state === 'post') {
             nextGame[w.key] = null;
             if (espn.clearHint(w.key)) { persistNextHints(); }
         }
-        if (m.race) {
-            last[key] = { at: Date.now(), state: m.state, desc: m.desc, our: 0, opp: 0, keys: {} };
-            if (prev && m.state === 'post' && prev.state !== 'post' && w.alerts.end && once('st|' + m.id + '|end')) {
-                banner(TXT[w.lang].win + ': ' + m.home.name, lineOf(m), 'ok', E.flag, w.goalSeconds,
-                    { sound: w.sound ? 'success' : '', group: false, mode: w.mode, volume: w.volume });
-                addLog('sport', 'race', m.home.name + ' - ' + m.desc);
-            }
-            return;
-        }
         us = m.home.id === w.teamId ? m.home : m.away;
         them = us === m.home ? m.away : m.home;
         for (i = 0; i < m.events.length; i++) { keys[evKey(m.events[i])] = true; }
-        last[key] = { at: Date.now(), state: m.state, desc: m.desc, our: us.score, opp: them.score, keys: keys };
+        var baseline = { at: Date.now(), state: m.state, desc: m.desc, our: us.score, opp: them.score, keys: keys };
+        // The clock is refreshed on every poll, but an unchanged match is not new history. Keep the
+        // original timestamp so a stable baseline does not look like a change to persistHistory().
+        if (prev && sameValue(withoutAt(prev), withoutAt(baseline))) { baseline.at = prev.at; }
+        last[key] = baseline;
         if (!prev) { return; }                              // first sight: baseline only
 
         for (i = 0; i < m.events.length; i++) {
@@ -1038,9 +1261,6 @@ module.exports = function (ctx) {
         }
         for (i = 0; i < fresh.length; i++) {
             if (fresh[i].kind !== 'goal') { announceEvent(fresh[i], w, m); }
-        }
-        if (w.kind === 'other' && w.alerts.score && (us.score !== prev.our || them.score !== prev.opp) && !goals.length && once('st|' + m.id + '|score')) {
-            announce('score', w, m);
         }
         if (prev.state === 'pre' && m.state === 'in' && w.alerts.start && once('st|' + m.id + '|start')) { announce('start', w, m); }
         if (isHalfTime(m) && !isHalfTime(prev) && w.alerts.half && once('st|' + m.id + '|half')) { announce('half', w, m); }
@@ -1086,7 +1306,7 @@ module.exports = function (ctx) {
                     if (!found) { watchStatus[w.key] = { line: '', state: '', at: Date.now(), error: '' }; continue; }
                     m = found.m; raw = found.raw;
                     // Hard guard: only a match with one of my teams may ever reach the screen.
-                    if (!m.race && m.home.id !== w.teamId && m.away.id !== w.teamId) { continue; }
+                    if (m.home.id !== w.teamId && m.away.id !== w.teamId) { continue; }
                     withSummary(sportPath(w, usedComp), raw, m, (function (mm, ww) {
                         return function () {
                             try { analyse(mm, ww); }
@@ -1205,7 +1425,7 @@ module.exports = function (ctx) {
     }
     function ipmaAlerts(c, cb) {
         getJson('api.ipma.pt', '/open-data/forecast/warnings/warnings_www.json', {}, function (err, list) {
-            if (err) { addLog('civ', 'error', 'IPMA: ' + err); return cb([]); }
+            if (err) { addLog('civ', 'error', 'IPMA: ' + err); return cb([], true); }
             var out = [], i, w, lv, end;
             for (i = 0; i < (list || []).length; i++) {
                 w = list[i] || {};
@@ -1213,7 +1433,7 @@ module.exports = function (ctx) {
                 lv = String(w.awarenessLevelID || '').toLowerCase();
                 if (lv !== 'yellow' && lv !== 'orange' && lv !== 'red') { continue; }
                 end = new Date(w.endTime).getTime();
-                if (end && end < Date.now() - 3600000) { continue; }
+                if (end && end <= Date.now()) { continue; }   // a warning stays while it is in force, however old
                 out.push({
                     id: '', source: 'IPMA', area: w.idAreaAviso, type: String(w.awarenessTypeName || ''),
                     level: lv, title: civLevelName(lv) + ' \u00B7 ' + String(w.awarenessTypeName || ''),
@@ -1227,7 +1447,7 @@ module.exports = function (ctx) {
     function anepcAlerts(c, cb) {
         if (!c.civ.anepc) { return cb([]); }
         getRaw('prociv.gov.pt', '/pt/avisos-a-populacao/', {}, false, function (err, html) {
-            if (err) { addLog('civ', 'error', 'ANEPC: ' + err); return cb([]); }
+            if (err) { addLog('civ', 'error', 'ANEPC: ' + err); return cb([], true); }
             var parts = String(html || '').split('<div class="box-avisos">'), out = [], i, p, href, when, title, day;
             for (i = 1; i < parts.length && out.length < 8; i++) {
                 p = parts[i];
@@ -1237,8 +1457,8 @@ module.exports = function (ctx) {
                 title = /<p class=h3-style[^>]*>([\s\S]*?)<\/p>/.exec(p);
                 if (!href) { continue; }
                 day = when ? clean(when[1], 20) : '';
-                // The ANEPC page still marks some very old notices as "Ativo"; keep the last 30 days.
-                if (day && parseEuroDate(day) && Date.now() - parseEuroDate(day) > 30 * 86400000) { continue; }
+                // The page marks old notices as "Ativo" and gives only a date: today's notices only.
+                if (parseEuroDate(day) !== new Date().setHours(0, 0, 0, 0)) { continue; }
                 title = title ? clean(stripTags(title[1]), 100) : '';
                 if (!title) {
                     // Some older cards have no <p> title; a slug would look ugly on the TV.
@@ -1253,37 +1473,115 @@ module.exports = function (ctx) {
             cb(out);
         });
     }
+    // Whole words only ("INEM" is not in "cinemas"); a plural "s" still counts.
+    function wordsOf(s) {
+        return ' ' + String(s || '').toLowerCase().replace(/[^0-9a-z\u00DF-\u00F6\u00F8-\u024F]+/g, ' ').trim() + ' ';
+    }
+    function hasWords(text, wanted) {
+        var all = wordsOf(text), w = wordsOf(wanted);
+        if (w.trim() === '') { return false; }
+        return all.indexOf(w) >= 0 || all.indexOf(w.slice(0, -1) + 's ') >= 0;
+    }
+    // Published at most an hour ago. Without a readable date nothing is treated as recent.
+    function isRecent(date) {
+        var at = Date.parse(String(date || ''));
+        return at > 0 && Date.now() - at <= STALE_MS;
+    }
+    // IPMA: while in force. ANEPC: one hour from the first sight. Headlines: one hour from publication.
+    function civCurrent(a) {
+        var end;
+        if (a.source === 'IPMA') { end = Date.parse(a.endsAt || ''); return !end || end > Date.now(); }
+        if (a.rss) { return isRecent(a.startsAt); }
+        return !civSeen[a.id] || Date.now() - civSeen[a.id] <= STALE_MS;
+    }
+    function loadCivSeen() {
+        var m = rawCfg().civMemory || {};
+        civSeen = m.seen && typeof m.seen === 'object' ? m.seen : {};
+        civBase = m.base && typeof m.base === 'object' ? m.base : {};
+    }
+    function persistCivSeen() {
+        var store = rawCfg(), keys = Object.keys(civSeen), i;
+        if (keys.length > CIV_SEEN_MAX) {
+            keys.sort(function (a, b) { return civSeen[b] - civSeen[a]; });   // only the oldest go
+            for (i = CIV_SEEN_MAX; i < keys.length; i++) { delete civSeen[keys[i]]; }
+        }
+        var newCivMemory = { seen: civSeen, base: civBase };
+        if (configChanged(store, 'civMemory', newCivMemory)) {
+            store.civMemory = newCivMemory;
+            try { ctx.config.set(store); }
+            catch (e) { addLog('civ', 'error', 'persist civil memory: ' + String(e && e.message || e)); }
+        }
+    }
+    // Called before anything is shown: what was current at the last poll may have gone stale since.
+    function expireLines() {
+        var now = Date.now(), before = civAlerts.length;
+        civAlerts = civAlerts.filter(civCurrent);
+        if (before !== civAlerts.length) {
+            status.civ.line = civAlerts.length ? clean(civAlerts[0].title, 140) : '';
+            status.civ.state = civAlerts.length + (cfg().lang === 'pt' ? ' avisos' : ' alerts');
+        }
+        if (weatherAt && now - weatherAt > STALE_MS + 60000) { status.weather.line = ''; status.weather.state = ''; weatherAt = 0; }
+        if (newsApi.lineDate() && now - newsApi.lineDate() > STALE_MS) { status.news.line = ''; status.news.state = ''; }
+        // A watch that has not been read for an hour (source down) is no longer shown.
+        Object.keys(watchStatus).forEach(function (k) {
+            var w = watchStatus[k];
+            if (w.line && now - w.at > STALE_MS) {
+                if (status.sport.line === w.line) { status.sport.line = ''; }
+                w.line = ''; w.state = '';
+            }
+        });
+    }
     function civNewsAlerts(c, cb) {
         if (!c.civ.news) { return cb([]); }
         getUrl('https://www.noticiasaominuto.com/rss/ultima-hora', {}, false, function (err, xml) {
-            if (err) { addLog('civ', 'error', 'RSS: ' + err); return cb([]); }
-            var items = rssItems(xml, 30), words = c.civ.keywords.toLowerCase().split(','), out = [], i, j, title, hit;
+            if (err) { addLog('civ', 'error', 'RSS: ' + err); return cb([], true); }
+            var items = rssItems(xml, 30), words = c.civ.keywords.split(','), out = [], i, j, title, hit;
             for (i = 0; i < items.length && out.length < 6; i++) {
                 title = String(items[i].title || '');
+                if (!isRecent(items[i].date)) { continue; }
                 hit = false;
                 for (j = 0; j < words.length; j++) {
-                    if (words[j].trim() && title.toLowerCase().indexOf(words[j].trim()) >= 0) { hit = true; }
+                    if (hasWords(title, words[j])) { hit = true; }
                 }
                 if (!hit) { continue; }
                 out.push({
                     id: '', source: 'Not\u00EDcias ao Minuto', area: '', type: 'Ultima hora',
-                    level: 'warn', title: clean(title, 140), message: '',
+                    level: 'warn', title: clean(title, 300), message: '', rss: true,
                     startsAt: String(items[i].date || ''), endsAt: '', url: String(items[i].key || '')
                 });
             }
             cb(out);
         });
     }
-    function civAnnounce(a, c) {
+    // ANEPC gives only the date of the notice and the headlines their publication date. IPMA gives only the period in force: nothing.
+    function civStamp(a) {
+        var m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(a.startsAt || ''));
+        if (a.rss) { return Date.parse(a.startsAt || '') || 0; }
+        return a.source === 'ANEPC' && m ? m[3] + '-' + m[2] + '-' + m[1] : 0;
+    }
+    function civAnnounce(a, c, test) {
         var lv = a.level, icon = (lv === 'red') ? E.no : E.warn;
         var level = (lv === 'red') ? 'alert' : (lv === 'orange' ? 'warn' : 'info');
         var mode = (lv === 'yellow') ? 'banner' : c.civ.mode;
-        var snd = (lv === 'yellow') ? '' : (c.civ.sound ? 'alert' : '');
-        var title = icon + ' ' + (a.source === 'IPMA' ? 'Prote\u00E7\u00E3o Civil' : a.source) + ' \u00B7 ' + a.title;
-        var msg = (a.message || a.type) + (a.endsAt ? ' \u00B7 at\u00E9 ' + clean(String(a.endsAt).slice(0, 16), 16) : '');
+        var snd = (lv === 'yellow') ? '' : (c.civ.sound || '');
+        var title, msg, tail;
+        if (a.rss) {
+            // A headline is news, not a warning: the title is only the source and the whole headline
+            // goes in the message, followed by the type. banner() caps them at 40 and 200 chars.
+            title = a.source;
+            tail = a.type ? ' \u00B7 ' + a.type : '';
+            msg = cutWord(a.title, 200 - tail.length) + tail;
+        } else {
+            // The title is only the source (it is cut at 40 characters, so a long warning title was cut in the middle);
+            // the headline goes first in the message, followed by the detail and the end time, cut at a word.
+            title = icon + ' ' + (a.source === 'IPMA' ? 'Prote\u00E7\u00E3o Civil' : a.source);
+            tail = ((a.message || a.type) ? ' \u00B7 ' + (a.message || a.type) : '') + (a.endsAt ? ' \u00B7 at\u00E9 ' + clean(String(a.endsAt).slice(0, 16), 16) : '');
+            msg = cutWord(a.title, 200 - tail.length) + tail;
+        }
         // Civil-protection warnings are not routine: NC 0.13+ shows high priority even in quiet hours.
         banner(title, msg, level, icon, c.civ.seconds,
-            { category: 'civil', sound: snd, group: false, mode: mode, priority: (lv === 'yellow') ? '' : 'high', volume: c.civ.volume });
+            { category: 'civil', sound: snd, group: false, mode: mode, priority: (lv === 'yellow' || a.rss) ? '' : 'high', volume: c.civ.volume, ttl: 3600,
+              sourceTime: test ? 0 : civStamp(a) });
         addLog('civ', lv, title + ' - ' + msg);
     }
     function pollCiv(manual) {
@@ -1292,9 +1590,9 @@ module.exports = function (ctx) {
         status.civ.error = '';
         // A manual test must still show something when the module is switched off.
         if (!c.civ.enabled && !manual) { status.civ.line = ''; status.civ.state = ''; return schedule('civ', 300000); }
-        ipmaAlerts(c, function (ipma) {
-            anepcAlerts(c, function (anepc) {
-                civNewsAlerts(c, function (news) {
+        ipmaAlerts(c, function (ipma, ipmaFailed) {
+            anepcAlerts(c, function (anepc, anepcFailed) {
+                civNewsAlerts(c, function (news, newsFailed) {
                     var all = ipma.concat(anepc).concat(news), i, a, order = { red: 0, warn: 1, orange: 1, yellow: 2 };
                     for (i = 0; i < all.length; i++) {
                         a = all[i];
@@ -1302,38 +1600,36 @@ module.exports = function (ctx) {
                         if (order[a.level] == null) { order[a.level] = 3; }
                     }
                     all.sort(function (x, y) { return (order[x.level] - order[y.level]); });
-                    civAlerts = all.slice(0, 8);
-                    status.civ.line = civAlerts.length ? civAlerts[0].title : '';
+                    civAlerts = all.filter(civCurrent).slice(0, 8);
+                    status.civ.line = civAlerts.length ? clean(civAlerts[0].title, 140) : '';
                     status.civ.state = civAlerts.length + (c.lang === 'pt' ? ' avisos' : ' alerts');
-                    var first = civSeen.__init !== true, sent = 0;
-                    civSeen.__init = true;
+                    var sent = 0, src;
                     for (i = 0; i < civAlerts.length; i++) {
                         a = civAlerts[i];
                         if (!c.civ.levels[a.level] && a.level !== 'warn') { continue; }
                         if (!civSeen[a.id]) {
-                            civSeen[a.id] = true;
-                            if (!first || manual) { civAnnounce(a, c); sent++; }
+                            civSeen[a.id] = Date.now();
+                            src = a.rss ? 'RSS' : a.source;
+                            // The first successful read of a source is only a baseline.
+                            if (civBase[src] && !civQuiet) { civAnnounce(a, c, manual); sent++; }
                         }
                     }
-                    if (manual && !sent) {
-                        // Unlike the real poll, the Test button must always produce a banner even
-                        // when every active warning was already announced (or none is active).
-                        var sample = null, sj;
-                        for (sj = 0; sj < civAlerts.length; sj++) {
-                            if (c.civ.levels[civAlerts[sj].level] || civAlerts[sj].level === 'warn') { sample = civAlerts[sj]; break; }
-                        }
-                        if (!sample) {
-                            sample = {
+                    if (!ipmaFailed) { civBase.IPMA = true; }
+                    if (c.civ.anepc && !anepcFailed) { civBase.ANEPC = true; }
+                    if (c.civ.news && !newsFailed) { civBase.RSS = true; }
+                    civQuiet = false;
+                    persistCivSeen();
+                    if (manual) {
+                        // The Test button always sends a made-up notice, never a real one.
+                        var sample = {
                                 level: 'orange', source: 'IPMA', type: c.lang === 'pt' ? 'Aviso de teste' : 'Test warning',
                                 title: c.lang === 'pt' ? 'Teste de prote\u00E7\u00E3o civil' : 'Civil protection test',
                                 message: c.lang === 'pt' ? 'Isto \u00E9 apenas um teste.' : 'This is only a test.', endsAt: ''
-                            };
-                        }
-                        civAnnounce(sample, c);
+                        };
+                        civAnnounce(sample, c, true);
                         sent++;
                         addLog('test', 'civ', sample.title);
                     }
-                    if (Object.keys(civSeen).length > 120) { civSeen = { __init: true }; }
                     addLog('civ', 'poll', civAlerts.length + ' alerts, ' + sent + ' sent');
                     schedule('civ', c.civ.interval * 60000);
                 });
@@ -1404,7 +1700,9 @@ module.exports = function (ctx) {
             var line = place.name + ': ' + (tomorrow ? t.tomorrow + ' ' : temp + '\u00B0C, ') + wxText(code, lang) +
                 '. Max ' + hi + '\u00B0 / Min ' + lo + '\u00B0. ' + t.rain + ' ' + rain + '%';
             var icon = (code >= 51) ? E.rain : ((code || 0) <= 1 ? E.sun : E.cloud);
-            cb(null, { line: line, state: wxText(code, lang), icon: icon, rain: rain }, d);
+            // Tomorrow's forecast carries no reading or issue time.
+            cb(null, { line: line, state: wxText(code, lang), icon: icon, rain: rain,
+                at: tomorrow ? 0 : readingStamp(cur.time, d.utc_offset_seconds) }, d);
         });
     }
     function ipmaWeather(place, tomorrow, lang, cb) {
@@ -1428,7 +1726,7 @@ module.exports = function (ctx) {
                     Math.round(parseFloat(row.tMax) || 0) + '\u00B0 / Min ' + Math.round(parseFloat(row.tMin) || 0) +
                     '\u00B0. ' + desc + '. ' + TXT[lang].rain + ' ' + rain + '%';
                 var icon = (rain >= 60) ? E.rain : E.cloud;
-                cb(null, { line: line, state: desc, icon: icon, rain: rain }, d);
+                cb(null, { line: line, state: desc, icon: icon, rain: rain, at: sourceStamp(d.dataUpdate) }, d);
             });
         });
     }
@@ -1492,6 +1790,7 @@ module.exports = function (ctx) {
                 return schedule('weather', 300000);
             }
             status.weather.error = ''; status.weather.line = wx.line; status.weather.state = wx.state;
+            weatherAt = Date.now();
             checkProactive(raw, place, c, w, manual, skip);
             if (skip) { addLog('weather', 'skip', w.when + ': ' + wx.line); }
             else {
@@ -1500,7 +1799,7 @@ module.exports = function (ctx) {
                 var short = place.name.replace(/\s*\([^)]*\)$/, '');
                 banner(wx.icon + ' ' + TXT[c.lang].weather + ' \u00B7 ' + short, wx.line,
                     (wx.rain >= 60 ? 'warn' : 'info'), wx.icon, w.seconds,
-                    { category: 'weather', sound: w.sound ? 'soft' : '', mode: w.mode, volume: w.volume });
+                    { category: 'weather', sound: w.sound || '', mode: w.mode, volume: w.volume, sourceTime: manual ? 0 : wx.at });
                 addLog('weather', 'weather', wx.line);
             }
             schedule('weather', w.interval * 60000);
@@ -1573,10 +1872,10 @@ module.exports = function (ctx) {
         last = h.last && typeof h.last === 'object' ? h.last : {};
         seenEvent = h.seenEvent && typeof h.seenEvent === 'object' ? h.seenEvent : {};
         historyAt = h.at || 0;
+        historySnapshot = rawCfg().history ? JSON.parse(JSON.stringify(h)) : null;
     }
     function persistHistory(force) {
         if (!force && Date.now() - historyAt < 60000) { return; }
-        historyAt = Date.now();
         var store = rawCfg(), i, lk, ek;
         // Keep it small: 40 seen keys per feed (news module), 40 match baselines, 300 event keys.
         lk = Object.keys(last);
@@ -1589,9 +1888,17 @@ module.exports = function (ctx) {
             ek.sort(function (a, b) { return seenEvent[b] - seenEvent[a]; });
             for (i = 300; i < ek.length; i++) { delete seenEvent[ek[i]]; }
         }
-        store.history = { newsSeen: newsApi.trim(), last: last, seenEvent: seenEvent, at: historyAt };
-        try { ctx.config.set(store); }
-        catch (e) { addLog('sport', 'error', 'persist history: ' + String(e && e.message || e)); }
+        // `store.history` holds the live `last`/`seenEvent` objects, so comparing it with itself
+        // would always say "no change". Compare against the copy taken at the last write instead.
+        var newHistory = { newsSeen: newsApi.trim(), last: last, seenEvent: seenEvent, at: historyAt };
+        if (!sameValue(historySnapshot, newHistory)) {
+            historyAt = Date.now();
+            newHistory.at = historyAt;
+            store.history = newHistory;
+            historySnapshot = JSON.parse(JSON.stringify(newHistory));
+            try { ctx.config.set(store); }
+            catch (e) { addLog('sport', 'error', 'persist history: ' + String(e && e.message || e)); }
+        }
     }
     function resetSport() {
         last = {}; watchStatus = {}; seenEvent = {}; nextGame = {};
@@ -1601,31 +1908,33 @@ module.exports = function (ctx) {
     return {
         start: function () {
             running = true; stopped = false;
-            bannerQueue.length = 0; sendTimes.length = 0; clearRetries();
+            bannerQueue.length = 0; sendTimes.length = 0; clearAlertDelays(); clearSceneDismiss();
             busy = { sport: false, weather: false, news: false, civ: false };
             loadHistory();
+            loadCivSeen();
             loadWeatherWarned();
             loadNextHints();
             // Restore the ids already warned before a restart/TV reboot.
             var saved = rawCfg().nextNotified || {}, wk;
             for (wk in saved) { if (saved.hasOwnProperty(wk)) { nextWarned[wk] = true; } }
-            refreshSounds();
+            refreshApi();
             clearInterval(soundTimer);
-            soundTimer = setInterval(refreshSounds, 600000);
+            soundTimer = setInterval(refreshApi, 600000);
             kick('sport', 3000); kick('civ', 5000); kick('weather', 8000); kick('news', 13000);
         },
         stop: function () {
             running = false; stopped = true;
             // Nothing queued before shutdown may be delivered later.
-            bannerQueue.length = 0; sendTimes.length = 0; clearRetries();
+            bannerQueue.length = 0; sendTimes.length = 0; clearAlertDelays(); clearSceneDismiss();
             clearInterval(soundTimer); soundTimer = null;
             clearTimeout(bannerTimer); bannerTimer = null;
             Object.keys(timers).forEach(function (k) { clearTimeout(timers[k]); });
             busy = { sport: false, weather: false, news: false, civ: false };
             persistHistory(true);
-            newsApi.clear(); civSeen = {}; resetSport();
+            newsApi.clear(); civSeen = {}; civBase = {}; civAlerts = []; resetSport();
         },
         status: function () {
+            expireLines();
             var s = status.sport, hk = Object.keys(providerHealth), hs = [], i, h;
             for (i = 0; i < hk.length; i++) {
                 h = providerHealth[hk[i]];
@@ -1638,16 +1947,15 @@ module.exports = function (ctx) {
         },
         // One card in the launcher's Control center (Vetro 0.7+): quick "Check now" actions
         // plus the current status lines. No extra permissions, no drawing on the TV.
-        // Every row must have an action here: the next fixture used to be listed too, but the
-        // launcher's OK only reaches cardSelect(), which answered "unknown action" for it.
         card: function () {
-            var c = cfg(), rows = [
+            var c = cfg(), next = nextList()[0], rows = [
                 { id: 'check-sport', label: c.lang === 'pt' ? 'Verificar desporto' : 'Check sport', value: status.sport.line || (c.lang === 'pt' ? 'parado' : 'idle') },
                 { id: 'check-weather', label: c.lang === 'pt' ? 'Verificar tempo' : 'Check weather', value: status.weather.line || (c.lang === 'pt' ? 'parado' : 'idle') },
                 { id: 'check-news', label: c.lang === 'pt' ? 'Verificar noticias' : 'Check news', value: status.news.line || (c.lang === 'pt' ? 'parado' : 'idle') },
                 { id: 'check-civ', label: c.lang === 'pt' ? 'Verificar proteccao civil' : 'Check civil protection', value: status.civ.line || (c.lang === 'pt' ? 'parado' : 'idle') }
             ];
-            return { rows: rows, note: c.lang === 'pt' ? 'Acoes rapidas' : 'Quick actions', choosable: true };
+            if (next) { rows.push({ id: 'next-game', label: c.lang === 'pt' ? 'Proximo jogo' : 'Next match', value: next.home + ' - ' + next.away + ' ' + next.line }); }
+            return { rows: rows.slice(0, 7), note: c.lang === 'pt' ? 'Acoes rapidas' : 'Quick actions', choosable: true };
         },
         cardSelect: function (rowId) {
             if (!running) { return { ok: false, note: 'offline' }; }
@@ -1664,13 +1972,16 @@ module.exports = function (ctx) {
             if (sub === 'ui' && req.method === 'GET') { sendFile(res, 'ui.html', 'text/html; charset=utf-8'); return true; }
             if (sub === 'clearlog' && req.method === 'POST') { log.length = 0; sendJson(res, 200, { ok: true }); return true; }
             if (sub === 'state' && req.method === 'GET') {
+                expireLines();
                 sendJson(res, 200, { config: publicCfg(), status: status, watches: watchStatus, next: nextList(), civ: civAlerts,
+                    lastSent: lastSent,
                     notify: { queued: bannerQueue.length, sentMinute: sendTimes.length }, health: providerHealth, log: log });
                 return true;
             }
             // Public endpoint for widgets / a mini-site. Unlike /state it carries no config,
             // no key flag, no feeds list and no log text beyond the last few lines.
             if (sub === 'last' && (req.method === 'GET' || req.method === 'OPTIONS')) {
+                expireLines();
                 sendPublicJson(res, 200, {
                     version: VERSION, at: Date.now(), historyAt: historyAt,
                     status: status, watches: watchStatus, next: nextList(),
@@ -1704,21 +2015,6 @@ module.exports = function (ctx) {
                         answer();
                     });
                 } else { answer(); }
-                return true;
-            }
-            // Upcoming F1 races for the "Other sports" picker. Each pick stores the ESPN event id
-            // so two races can be followed at once instead of both showing evs[0].
-            if (sub === 'races' && (req.method === 'GET' || req.method === 'POST')) {
-                var fallback = function () {
-                    compEvents('racing/f1', function (err2, cur) {
-                        if (err2) { return sendJson(res, 502, { error: String(err2) }); }
-                        sendJson(res, 200, { races: raceRows(cur), season: false });
-                    });
-                };
-                espnRaces(function (err, evs) {
-                    if (err || !evs || !evs.length) { return fallback(); }
-                    sendJson(res, 200, { races: raceRows(evs), season: true });
-                });
                 return true;
             }
             // Search a place by name: the user types "Caldas da Rainha" and the panel gets the
@@ -1766,7 +2062,7 @@ module.exports = function (ctx) {
             if (sub === 'poll' && req.method === 'POST') {
                 readBody(req, function (raw) {
                     var b = {}; try { b = JSON.parse(raw) || {}; } catch (e) { b = {}; }
-                    if (b.module === 'sport' || b.module === 'civ' || b.module === 'weather' || b.module === 'news') { poll(b.module); }
+                    if (b.module === 'sport' || b.module === 'civ' || b.module === 'weather' || b.module === 'news') { poll(b.module, !!b.manual); }
                     else { poll('all'); }
                     sendJson(res, 200, { ok: true });
                 });
@@ -1802,8 +2098,7 @@ module.exports = function (ctx) {
                         ['weather', 'proactive', 'windKmh'], ['weather', 'proactive', 'heatC'], ['weather', 'proactive', 'stormCode'],
                         ['news', 'interval'], ['news', 'seconds'], ['news', 'count'], ['news', 'volume'],
                         ['civ', 'interval'], ['civ', 'seconds'], ['civ', 'volume'],
-                        ['football', 'goalSeconds'], ['football', 'otherSeconds'], ['football', 'volume'],
-                        ['others', 'seconds'], ['others', 'volume']
+                        ['football', 'goalSeconds'], ['football', 'otherSeconds'], ['football', 'alertDelay'], ['football', 'volume']
                     ];
                     for (var np = 0; np < numeric.length; np++) {
                         var node = b, ni;
@@ -1812,7 +2107,7 @@ module.exports = function (ctx) {
                             return sendJson(res, 400, { error: 'expected a number: ' + numeric[np].join('.') });
                         }
                     }
-                    var f = b.football || {}, ob = b.others || {}, we = b.weather || {}, ne = b.news || {}, mo = b.modules || {}, cv = b.civ || {}, sv = b.sim || {};
+                    var f = b.football || {}, we = b.weather || {}, ne = b.news || {}, mo = b.modules || {}, cv = b.civ || {}, sv = b.sim || {};
                     if (b.lang === 'en' || b.lang === 'pt') { c.lang = b.lang; }
                     Object.keys(c.modules).forEach(function (k) { if (typeof mo[k] === 'boolean') { c.modules[k] = mo[k]; } });
 
@@ -1834,37 +2129,22 @@ module.exports = function (ctx) {
                     if (f.alerts && typeof f.alerts === 'object') {
                         Object.keys(c.football.alerts).forEach(function (k) { if (typeof f.alerts[k] === 'boolean') { c.football.alerts[k] = f.alerts[k]; } });
                     }
-                    if (f.goalSeconds !== undefined) { c.football.goalSeconds = clamp(f.goalSeconds, 5, 60, c.football.goalSeconds); }
-                    if (f.otherSeconds !== undefined) { c.football.otherSeconds = clamp(f.otherSeconds, 3, 30, c.football.otherSeconds); }
-                    if (typeof f.sound === 'boolean') { c.football.sound = f.sound; }
-                    if (f.mode !== undefined) { if (byId(MODES, f.mode)) { c.football.mode = f.mode; } }
-                    if (f.volume !== undefined) { c.football.volume = clamp(f.volume, 10, 100, c.football.volume); }
+                    if (f.goalSeconds !== undefined) { c.football.goalSeconds = clamp(f.goalSeconds, 0, 60, c.football.goalSeconds); }
+                    if (f.otherSeconds !== undefined) { c.football.otherSeconds = clamp(f.otherSeconds, 0, 30, c.football.otherSeconds); }
+                    if (f.alertDelay !== undefined) { c.football.alertDelay = clamp(f.alertDelay, 0, 120, c.football.alertDelay); }
+                    if (f.goalLayout !== undefined) {
+                        if (GOAL_LAYOUTS.indexOf(f.goalLayout) < 0) { return sendJson(res, 400, { error: 'unknown goal layout' }); }
+                        c.football.goalLayout = f.goalLayout;
+                    }
+                    if (f.sound !== undefined) { c.football.sound = normSound(f.sound); }
+                    if (f.mode !== undefined) { c.football.mode = normMode(f.mode, c.football.mode); }
+                    if (f.volume !== undefined) { c.football.volume = clamp(f.volume, 0, 100, c.football.volume); }
                     if (f.nextGame && typeof f.nextGame === 'object') {
                         if (typeof f.nextGame.enabled === 'boolean') { c.football.nextGame.enabled = f.nextGame.enabled; }
                         if (f.nextGame.minutes !== undefined) {
                             c.football.nextGame.minutes = clamp(f.nextGame.minutes, 0, 120, c.football.nextGame.minutes);
                         }
                     }
-
-                    if (ob.picks !== undefined) {
-                        if (!Array.isArray(ob.picks)) { return sendJson(res, 400, { error: 'picks must be a list' }); }
-                        if (ob.picks.length > MAX_PICKS) { return sendJson(res, 400, { error: 'too many picks' }); }
-                        var j, pk, picks = [], seen = {};
-                        for (j = 0; j < ob.picks.length; j++) {
-                            pk = normPick(ob.picks[j]);
-                            if (!pk) { return sendJson(res, 400, { error: 'bad pick' }); }
-                            var pk2 = pickKey(pk);
-                            if (!seen[pk2]) { seen[pk2] = true; picks.push(pk); }
-                        }
-                        c.others.picks = picks;
-                    }
-                    if (ob.alerts && typeof ob.alerts === 'object') {
-                        Object.keys(c.others.alerts).forEach(function (k) { if (typeof ob.alerts[k] === 'boolean') { c.others.alerts[k] = ob.alerts[k]; } });
-                    }
-                    if (ob.seconds !== undefined) { c.others.seconds = clamp(ob.seconds, 3, 30, c.others.seconds); }
-                    if (typeof ob.sound === 'boolean') { c.others.sound = ob.sound; }
-                    if (ob.mode !== undefined) { if (byId(MODES, ob.mode)) { c.others.mode = ob.mode; } }
-                    if (ob.volume !== undefined) { c.others.volume = clamp(ob.volume, 10, 100, c.others.volume); }
 
                     if (we.custom !== undefined) {
                         if (!Array.isArray(we.custom)) { return sendJson(res, 400, { error: 'custom must be a list' }); }
@@ -1895,10 +2175,10 @@ module.exports = function (ctx) {
                     if (typeof cv.news === 'boolean') { c.civ.news = cv.news; }
                     if (cv.keywords !== undefined) { c.civ.keywords = clean(cv.keywords, 220); }
                     if (cv.interval !== undefined) { c.civ.interval = clamp(cv.interval, 5, 240, c.civ.interval); }
-                    if (cv.seconds !== undefined) { c.civ.seconds = clamp(cv.seconds, 3, 60, c.civ.seconds); }
-                    if (typeof cv.sound === 'boolean') { c.civ.sound = cv.sound; }
-                    if (cv.mode !== undefined) { if (byId(MODES, cv.mode)) { c.civ.mode = cv.mode; } }
-                    if (cv.volume !== undefined) { c.civ.volume = clamp(cv.volume, 10, 100, c.civ.volume); }
+                    if (cv.seconds !== undefined) { c.civ.seconds = clamp(cv.seconds, 0, 60, c.civ.seconds); }
+                    if (cv.sound !== undefined) { c.civ.sound = normSound(cv.sound); }
+                    if (cv.mode !== undefined) { c.civ.mode = normMode(cv.mode, c.civ.mode); }
+                    if (cv.volume !== undefined) { c.civ.volume = clamp(cv.volume, 0, 100, c.civ.volume); }
 
                     if (sv.clubs !== undefined) {
                         if (!Array.isArray(sv.clubs)) { return sendJson(res, 400, { error: 'clubs must be a list' }); }
@@ -1917,10 +2197,10 @@ module.exports = function (ctx) {
                         c.weather.place = we.place;
                     }
                     if (we.interval !== undefined) { c.weather.interval = clamp(we.interval, 5, 240, c.weather.interval); }
-                    if (we.seconds !== undefined) { c.weather.seconds = clamp(we.seconds, 3, 30, c.weather.seconds); }
-                    if (typeof we.sound === 'boolean') { c.weather.sound = we.sound; }
-                    if (we.mode !== undefined) { if (byId(MODES, we.mode)) { c.weather.mode = we.mode; } }
-                    if (we.volume !== undefined) { c.weather.volume = clamp(we.volume, 10, 100, c.weather.volume); }
+                    if (we.seconds !== undefined) { c.weather.seconds = clamp(we.seconds, 0, 30, c.weather.seconds); }
+                    if (we.sound !== undefined) { c.weather.sound = normSound(we.sound); }
+                    if (we.mode !== undefined) { c.weather.mode = normMode(we.mode, c.weather.mode); }
+                    if (we.volume !== undefined) { c.weather.volume = clamp(we.volume, 0, 100, c.weather.volume); }
                     if (we.provider !== undefined) {
                         if (!byId(WEATHER_PROVIDERS, we.provider)) { return sendJson(res, 400, { error: 'unknown weather provider' }); }
                         c.weather.provider = we.provider;
@@ -1954,11 +2234,11 @@ module.exports = function (ctx) {
                         c.news.feeds = fl;
                     }
                     if (ne.interval !== undefined) { c.news.interval = clamp(ne.interval, 5, 240, c.news.interval); }
-                    if (ne.seconds !== undefined) { c.news.seconds = clamp(ne.seconds, 3, 30, c.news.seconds); }
+                    if (ne.seconds !== undefined) { c.news.seconds = clamp(ne.seconds, 0, 30, c.news.seconds); }
                     if (ne.count !== undefined) { c.news.count = clamp(ne.count, 1, 3, c.news.count); }
-                    if (typeof ne.sound === 'boolean') { c.news.sound = ne.sound; }
-                    if (ne.mode !== undefined) { if (byId(MODES, ne.mode)) { c.news.mode = ne.mode; } }
-                    if (ne.volume !== undefined) { c.news.volume = clamp(ne.volume, 10, 100, c.news.volume); }
+                    if (ne.sound !== undefined) { c.news.sound = normSound(ne.sound); }
+                    if (ne.mode !== undefined) { c.news.mode = normMode(ne.mode, c.news.mode); }
+                    if (ne.volume !== undefined) { c.news.volume = clamp(ne.volume, 0, 100, c.news.volume); }
 
                     if (b.apiKey !== undefined) {
                         var key = String(b.apiKey).trim();
@@ -1967,7 +2247,8 @@ module.exports = function (ctx) {
                         if (key) { store.keys.apifootball = key; } else { delete store.keys.apifootball; }
                     }
                     store.lang = c.lang; store.modules = c.modules;
-                    store.football = c.football; store.others = c.others;
+                    store.football = c.football;
+                    delete store.others;                      // other sports were removed: football only
                     store.weather = c.weather; store.news = c.news; store.civ = c.civ; store.sim = c.sim;
                     delete store.sport;                       // migrated into football
                     ctx.config.set(store);
@@ -1976,7 +2257,8 @@ module.exports = function (ctx) {
                     var sportReset = before.clubs !== JSON.stringify(c.football.clubs) || before.prov !== c.football.provider;
                     if (sportReset) { resetSport(); }
                     if (before.feeds !== c.news.feeds.join(',')) { newsApi.clear(); }
-                    if (before.civ !== JSON.stringify(c.civ)) { civSeen = {}; }
+                    // A new district or filter starts quietly; what was already seen stays seen.
+                    if (before.civ !== JSON.stringify(c.civ)) { civQuiet = true; }
                     sendJson(res, 200, { config: publicCfg() });
                     if (sportReset || (!rawBefore.modules || !rawBefore.modules.sport) && c.modules.sport) { kick('sport', 1000); }
                     if (before.place !== c.weather.place || before.custom !== JSON.stringify(c.weather.custom) ||
@@ -1997,7 +2279,7 @@ module.exports = function (ctx) {
                     if (!cl) { return sendJson(res, 400, { error: 'unknown test club' }); }
                     var title = 'Golo! ' + cl.name, msg = cl.msg || ('Golo do ' + cl.name);
                     banner(title, msg, cl.level, '', 8, {
-                        category: 'goal', mode: 'overlay', theme: 'sport', image: cl.logo, group: false
+                        category: 'goal', mode: c.football.mode, theme: 'sport', image: cl.logo, highlight: 'image', group: false
                     });
                     addLog('test', 'goalSim', title + ' - ' + msg);
                     sendJson(res, 200, { ok: true, title: title, message: msg });
@@ -2017,7 +2299,7 @@ module.exports = function (ctx) {
                         var msg = ng ? (ng.home + ' \u00D7 ' + ng.away + ' \u00B7 ' + ng.line) :
                             (t.team + ' \u00D7 ' + t.test + ' \u00B7 ' + t.today + ' 20:30');
                         banner(title, msg, 'info', E.whistle, c.football.otherSeconds,
-                            { category: 'reminder', sound: c.football.sound ? 'reward' : '', group: false, mode: c.football.mode,
+                            { category: 'reminder', sound: c.football.sound || '', group: false, mode: c.football.mode,
                               image: logoFor('club', c.football.provider, 'soccer', club ? club.id : ''),
                               volume: c.football.volume });
                         addLog('test', 'next', msg);
@@ -2031,28 +2313,29 @@ module.exports = function (ctx) {
                         else { poll('civ', true); }
                         return;
                     }
+                    // The opponent of the test match is another followed club, so that there are two real crests.
+                    var rival = c.football.clubs.filter(function (x) { return !club || x.id !== club.id; })[0];
                     var w = {
+                        provider: c.football.provider, sport: 'soccer',
                         key: 'test', kind: 'club', name: club ? club.name : t.team, teamId: club ? club.id : '0',
                         alerts: club && club.alerts ? club.alerts : c.football.alerts,
                         goalSeconds: c.football.goalSeconds,
                         otherSeconds: c.football.otherSeconds, sound: c.football.sound,
                         mode: c.football.mode, lang: c.lang, volume: c.football.volume,
+                        goalLayout: c.football.goalLayout,
                         logo: logoFor('club', c.football.provider, 'soccer', club ? club.id : '')
                     };
-                    if (kind === 'score') {
-                        w = { key: 'test', kind: 'other', name: t.team, teamId: '0', alerts: c.others.alerts,
-                            goalSeconds: c.others.seconds, otherSeconds: c.others.seconds,
-                            sound: c.others.sound, mode: c.others.mode, lang: c.lang, volume: c.others.volume };
-                    }
-                    var known = { goal: 1, against: 1, cardY: 1, cardR: 1, sub: 1, var: 1, penalty: 1, penMiss: 1, start: 1, half: 1, end: 1, score: 1 };
+                    var known = { goal: 1, against: 1, cardY: 1, cardR: 1, sub: 1, var: 1, penalty: 1, penMiss: 1, start: 1, half: 1, end: 1 };
                     if (kind === 'card') { kind = 'cardY'; }
                     var line = status.sport.line || (w.name + ' 1-0 ' + t.test);
                     var m = {
                         id: 'test', state: 'in', desc: t.test, clock: "22'",
-                        home: { name: w.name, short: w.name, score: 1, id: w.teamId },
-                        away: { name: t.test, short: t.test, score: 0, id: '0' }
+                        league: club ? club.league : 'por.1',
+                        home: { name: w.name, short: w.name, score: 1, id: w.teamId, color: '' },
+                        away: { name: rival ? rival.name : t.test, short: rival ? rival.name : t.test, score: 0, id: rival ? rival.id : '0', color: '' }
                     };
-                    announce(known[kind] ? kind : 'goal', w, m, { player: t.test, minute: "22'", detail: t.test, team: t.test });
+                    announce(known[kind] ? kind : 'goal', w, m, { player: t.test, minute: "22'", detail: t.test,
+                        team: kind === 'against' ? m.away.short : t.test, side: kind === 'against' ? 'away' : 'home' });
                     addLog('test', kind, line);
                     sendJson(res, 200, { ok: true });
                 });
@@ -2062,3 +2345,5 @@ module.exports = function (ctx) {
         }
     };
 };
+
+module.exports.matchView = matchView;   // pure, used by the layouts and by the tests
