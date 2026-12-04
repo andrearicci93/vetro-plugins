@@ -10,7 +10,7 @@ test('ES5 rejection, bundle checks, symlinks and stale generated files',()=>{
  for(const code of ['const x=()=>1;','module.exports=class X {};','async function x() {}'])assert.ok(build.validate('sample',manifest,{...validFiles,'index.js':code}).some(e=>/ES5/.test(e)));
  const dir=fixture();build.build(dir,false);build.build(dir,true);
  fs.appendFileSync(path.join(dir,'dist/sample-1.0.0.vplugin'),' ');assert.throws(()=>build.build(dir,true),/Out of date/);
- fs.symlinkSync('/etc/hosts',path.join(dir,'plugins/sample/leak.txt'));assert.ok(build.pack(path.join(dir,'plugins/sample'),'sample').errors.some(e=>/symlink/.test(e)));
+ fs.symlinkSync('/etc/hosts',path.join(dir,'plugins/sample/leak.txt'),process.platform==='win32'?'junction':undefined);assert.ok(build.pack(path.join(dir,'plugins/sample'),'sample').errors.some(e=>/symlink/.test(e)));
 });
 test('runtime catches factory/start/UI/stop errors and cleans up across restarts',()=>{
  const cases=[['module.exports=42;',false],['module.exports=function(){throw Error("factory");};',false],['module.exports=function(){return {start:function(){throw Error("start");}};};',false],['module.exports=function(){var t;return {start:function(){t=setInterval(function(){},1000);},stop:function(){clearInterval(t);}};};',true],['module.exports=function(){return {start:function(){setInterval(function(){},1000);}};};',false],[source,true],['module.exports=function(){return {route:function(){return false;}};};',false,true],['module.exports=function(){return {route:function(req,res){res.writeHead(200).write("<html>");res.end("ok</html>");}};};',true,true]];

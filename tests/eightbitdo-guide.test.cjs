@@ -24,7 +24,7 @@ function fixture(options = {}) {
         module: {exports: {}}, Buffer, Promise,
         __dirname: '/installed-shard',
         require(name) {
-            if (name === 'path') return path;
+            if (name === 'path') return path.posix;
             if (name === 'fs') return {
                 existsSync() {return !!options.stateLink;},
                 mkdirSync(file, mode) {assert.equal(file, "/work dir/owner's shard/runtime"); assert.equal(mode, 448);},
