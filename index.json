@@ -83,16 +83,16 @@
     },
     {
       "id": "match-alerts",
-      "name": "NEWS",
-      "version": "0.5.49",
+      "name": "News",
+      "version": "0.6.0",
       "author": "mclaudiopt",
       "description": "Sport (ESPN), weather (Open-Meteo), news (RSS/Google News) and civil-protection (IPMA/ANEPC) alerts on Samsung TVs via Notification Center.",
       "permissions": [],
-      "url": "dist/match-alerts-0.5.49.vplugin",
-      "sha256": "c5a485a2be2685d9f86f541e9bb58da79a95ccd8107a53633ce3b202ab4d6665",
-      "size": 331281,
+      "url": "dist/match-alerts-0.6.0.vplugin",
+      "sha256": "31ec2d6f2afa339f8954281e6c950716adc4727d5be0342305d15b897aa775fc",
+      "size": 336810,
       "controlCenter": {
-        "label": "NEWS"
+        "label": "News"
       }
     },
     {
