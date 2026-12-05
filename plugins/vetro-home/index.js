@@ -1,0 +1,734 @@
+// Vetro Home: a Vetro Shard that serves a Home screen on 127.0.0.1 for the small Tizen app that Vetro opens
+// as its custom launcher. Plain ES5: Vetro loads Shards in its own Node (12 on 2021 TVs, 4.4 on older ones).
+//
+// What it serves on its own port (to the TV itself only):
+//   GET  /                  the Home page            GET  /fonts.css         the fonts, inlined
+//   GET  /wall/<slot>       the wallpaper of a slot  GET  /api/state         settings the page needs, apps, inputs
+//   GET  /api/icon/<slug>   an app's icon            POST /api/open          {slug} or {sourceType}
+//   GET  /api/ha            weather, values, cards   POST /api/ha/act        {entity, op: toggle|up|down}
+// And inside Vetro (/plugins/vetro-home/api/<sub>, behind Vetro's own sign-in): ui, config, entities, test, values, geocode,
+// apps, icon, wallset, wall, upload.
+//
+// The weather comes from Open-Meteo (open-meteo.com, no key, CC BY 4.0) for a place chosen by name, or from a weather entity
+// in Home Assistant. Home Assistant is optional: without it the Home shows the clock, the weather, apps and inputs.
+
+var http = require('http');
+var https = require('https');
+var fs = require('fs');
+var path = require('path');
+var crypto = require('crypto');
+var os = require('os');
+
+var SHARE = process.env.VETRO_HOME_SHARE || '/opt/usr/home/owner/share';
+var DATA = path.join(SHARE, 'vetro-home');
+var WALLS = path.join(DATA, 'walls');
+var APPS_TSV = path.join(SHARE, 'vetro-dock-apps.tsv');
+var ALLAPPS_TSV = path.join(SHARE, 'vetro-dock-allapps.tsv');
+
+var SLOTS = ['morning', 'afternoon', 'evening', 'night'];
+var WALL_SETS = {
+    landscape: { base: 'https://raw.githubusercontent.com/rorygallagher2024/glasshouse-wallpapers/v2/', prefix: '' },
+    abstract: { base: 'https://raw.githubusercontent.com/rorygallagher2024/glasshouse-wallpapers/v2/', prefix: 'abstract/' }
+};
+
+// Open-Meteo's addresses; the local preview points them at a stand-in.
+var METEO = process.env.VETRO_HOME_METEO || 'https://api.open-meteo.com';
+var GEO = process.env.VETRO_HOME_GEO || 'https://geocoding-api.open-meteo.com';
+var BUILD = String(Date.now());   // changes with every install or restart: an open Home reloads itself
+var DEFAULTS = {
+    port: 8131,
+    bind: '0.0.0.0',
+    vetroPort: 8099,
+    selfAppId: 'VHomeTV001.VetroHome',
+    ha: { url: '', token: '' },
+    // source: 'internet' (Open-Meteo, for lat/lon found from the place's name), 'ha' (a weather entity) or 'off'
+    weather: { source: 'internet', city: '', lat: null, lon: null, unit: 'c', entity: '' },
+    info: [],
+    cards: [],
+    rows: { apps: true, inputs: true, ha: false },
+    inputs: { connectedOnly: true, hideTv: false },
+    labels: true,
+    hidden: [],
+    wallpaper: { set: 'landscape', drift: true, crossfade: true },
+    darkening: 100,
+    idleMinutes: 5
+};
+
+var ENTITY_RE = /^[a-z_]+\.[a-z0-9_]+$/;
+var SLUG_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+var APP_ID_RE = /^[A-Za-z0-9_.-]{1,120}$/;
+var ICONS = ['sun', 'bolt', 'battery', 'wifi', 'thermo', 'home', 'leaf', 'power', 'drop', 'car', 'dot'];
+
+// The TV's own addresses. The Home is served on all of them because Tizen's Smack blocks an app's loopback connection to a
+// process of another package, while the TV's LAN address is allowed; requests from any other machine are refused.
+function ownAddresses() {
+    var out = ['127.0.0.1', '::1'], ifs = os.networkInterfaces();
+    Object.keys(ifs).forEach(function (n) { (ifs[n] || []).forEach(function (a) { out.push(a.address); }); });
+    return out;
+}
+function fromThisTv(req) {
+    var a = String(req.socket && req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+    return ownAddresses().indexOf(a) >= 0;
+}
+
+// Node 4.4 (older TVs) has no Buffer.from for strings and no Promise#finally.
+function buf(v, enc) { return typeof Buffer.alloc === 'function' ? Buffer.from(v, enc) : new Buffer(v, enc); }
+function always(p, fn) { return p.then(function (v) { fn(); return v; }, function (e) { fn(); throw e; }); }
+
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+function merge(base, over) {
+    var out = clone(base);
+    if (!over || typeof over !== 'object') return out;
+    Object.keys(over).forEach(function (k) {
+        if (over[k] && typeof over[k] === 'object' && !Array.isArray(over[k]) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k])) out[k] = merge(out[k], over[k]);
+        else if (over[k] !== undefined) out[k] = over[k];
+    });
+    return out;
+}
+
+function clampInt(v, lo, hi, dflt) { v = parseInt(v, 10); return isNaN(v) ? dflt : Math.max(lo, Math.min(hi, v)); }
+function str(v, max) { return typeof v === 'string' ? v.slice(0, max || 200) : ''; }
+
+// Settings coming from the settings page: only the known keys, each checked. The token is kept when left blank.
+function cleanConfig(p, old) {
+    var c = merge(DEFAULTS, old);
+    if (!p || typeof p !== 'object') return c;
+    if (p.ha) {
+        var u = str(p.ha.url, 200).replace(/\/+$/, '');
+        if (/^https?:\/\/[A-Za-z0-9.:\[\]-]+(\/.*)?$/.test(u)) c.ha.url = u;
+        if (typeof p.ha.token === 'string' && p.ha.token.trim()) c.ha.token = p.ha.token.trim().slice(0, 400);
+        if (p.ha.clearToken === true) c.ha.token = '';
+    }
+    if (p.weather) {
+        var w = p.weather;
+        if (w.source === 'internet' || w.source === 'ha' || w.source === 'off') c.weather.source = w.source;
+        if (w.entity !== undefined) c.weather.entity = ENTITY_RE.test(w.entity || '') ? w.entity : '';
+        if (w.city !== undefined) c.weather.city = str(w.city, 40);
+        if (w.unit === 'c' || w.unit === 'f') c.weather.unit = w.unit;
+        if (w.lat !== undefined || w.lon !== undefined) {
+            var la = parseFloat(w.lat), lo = parseFloat(w.lon);
+            var good = !isNaN(la) && !isNaN(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180;
+            c.weather.lat = good ? Math.round(la * 1e4) / 1e4 : null;
+            c.weather.lon = good ? Math.round(lo * 1e4) / 1e4 : null;
+        }
+    }
+    if (Array.isArray(p.info)) {
+        c.info = p.info.filter(function (l) { return l && ENTITY_RE.test(l.entity || ''); }).slice(0, 4).map(function (l) {
+            var m = null;
+            if (l.map && typeof l.map === 'object') { m = {}; Object.keys(l.map).slice(0, 8).forEach(function (k) { m[str(k, 40)] = str(l.map[k], 40); }); }
+            return { entity: l.entity, label: str(l.label, 30), icon: ICONS.indexOf(l.icon) >= 0 ? l.icon : 'dot', map: m };
+        });
+    }
+    if (Array.isArray(p.cards)) {
+        c.cards = p.cards.filter(function (x) { return x && ENTITY_RE.test(x.entity || ''); }).slice(0, 12).map(function (x) {
+            return { entity: x.entity, name: str(x.name, 30) };
+        });
+    }
+    if (p.rows) ['apps', 'inputs', 'ha'].forEach(function (k) { if (typeof p.rows[k] === 'boolean') c.rows[k] = p.rows[k]; });
+    if (p.inputs) ['connectedOnly', 'hideTv'].forEach(function (k) { if (typeof p.inputs[k] === 'boolean') c.inputs[k] = p.inputs[k]; });
+    if (typeof p.labels === 'boolean') c.labels = p.labels;
+    if (Array.isArray(p.hidden)) c.hidden = p.hidden.filter(function (s) { return SLUG_RE.test(s); }).slice(0, 100);
+    if (p.wallpaper) {
+        if (p.wallpaper.set === 'none' || WALL_SETS[p.wallpaper.set] || p.wallpaper.set === 'own') c.wallpaper.set = p.wallpaper.set;
+        if (typeof p.wallpaper.drift === 'boolean') c.wallpaper.drift = p.wallpaper.drift;
+        if (typeof p.wallpaper.crossfade === 'boolean') c.wallpaper.crossfade = p.wallpaper.crossfade;
+    }
+    if (p.darkening !== undefined) c.darkening = clampInt(p.darkening, 0, 100, c.darkening);
+    if (p.idleMinutes !== undefined) c.idleMinutes = clampInt(p.idleMinutes, 0, 120, c.idleMinutes);
+    if (typeof p.selfAppId === 'string' && (p.selfAppId === '' || APP_ID_RE.test(p.selfAppId))) c.selfAppId = p.selfAppId;
+    return c;
+}
+
+// --- small HTTP helpers -----------------------------------------------------------------------------------------
+
+function send(res, code, type, body, extra) {
+    var h = { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+    if (extra) Object.keys(extra).forEach(function (k) { h[k] = extra[k]; });
+    res.writeHead(code, h);
+    res.end(body);
+}
+function json(res, obj, code) { send(res, code || 200, 'application/json; charset=utf-8', JSON.stringify(obj)); }
+
+function readBody(req, max, cb) {
+    var chunks = [], size = 0, done = false;
+    req.on('data', function (c) {
+        if (done) return;
+        size += c.length;
+        if (size > max) { done = true; cb(new Error('Body too large')); req.destroy(); return; }
+        chunks.push(c);
+    });
+    req.on('end', function () { if (!done) { done = true; cb(null, Buffer.concat(chunks)); } });
+    req.on('error', function (e) { if (!done) { done = true; cb(e); } });
+}
+function readJson(req, max, cb) {
+    readBody(req, max, function (e, buf) {
+        if (e) return cb(e);
+        var p;
+        try { p = JSON.parse(buf.toString('utf8') || '{}'); } catch (x) { return cb(new Error('Invalid JSON')); }
+        cb(null, p);
+    });
+}
+
+// A request to Vetro or Home Assistant. Resolves {status, body (Buffer), headers}.
+function request(url, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve, reject) {
+        var u;
+        try { u = require('url').parse(url); } catch (e) { return reject(e); }
+        var mod = u.protocol === 'https:' ? https : http;
+        var body = opts.body === undefined ? null : (Buffer.isBuffer(opts.body) ? opts.body : buf(typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body)));
+        var headers = opts.headers || {};
+        if (body) { headers['content-length'] = body.length; if (!headers['content-type']) headers['content-type'] = 'application/json'; }
+        var req = mod.request({ protocol: u.protocol, hostname: u.hostname, port: u.port, path: u.path, method: opts.method || 'GET', headers: headers }, function (res) {
+            var chunks = [], size = 0;
+            res.on('data', function (c) { size += c.length; if (size <= (opts.max || 4194304)) chunks.push(c); });
+            res.on('end', function () { resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }); });
+            res.on('error', reject);
+        });
+        req.setTimeout(opts.timeout || 6000, function () { req.abort(); reject(new Error('Timed out: ' + u.hostname)); });
+        req.on('error', reject);
+        if (body) req.write(body);
+        req.end();
+    });
+}
+function jsonOf(r) { try { return JSON.parse(r.body.toString('utf8')); } catch (e) { return null; } }
+
+// --- the plugin ---------------------------------------------------------------------------------------------------
+
+module.exports = function (ctx) {
+    var server = null, listening = false, lastError = null, lastPing = null, recent = [], haCache = null, haAt = 0, haPending = null, wallJob = null;
+    var cfg = merge(DEFAULTS, safeConfig());
+
+    function safeConfig() {
+        var c;
+        try { c = ctx.config.get() || {}; } catch (e) { c = {}; }
+        delete c.bind;                       // where to listen is the code's decision, never a saved setting
+        // saved before the weather had a source: it came from a Home Assistant entity
+        if (c.weather && c.weather.entity && !c.weather.source) c.weather.source = 'ha';
+        return c;
+    }
+    function save(c) { cfg = c; ctx.config.set(c); }
+    function file(name) { return path.join(__dirname, name); }   // the Shard's own files (ctx.dir may be elsewhere)
+    function vetro(p) { return 'http://127.0.0.1:' + cfg.vetroPort + p; }
+    function mkdirs(d) { if (!fs.existsSync(d)) { mkdirs(path.dirname(d)); fs.mkdirSync(d); } }
+    function exec(cmd, ms) { return typeof ctx.execute === 'function' ? ctx.execute(cmd, ms || 15000) : Promise.reject(new Error('No exec')); }
+
+    // --- apps and inputs ---
+
+    function parseTsv(text) {
+        return String(text || '').split('\n').filter(function (l) { return l.trim() && l.trim()[0] !== '#'; }).map(function (l) {
+            var f = l.split('\t');
+            return { slug: (f[0] || '').trim(), label: (f[1] || '').trim(), target: (f[2] || '').trim(), fallback: (f[3] || '').trim(), killFirst: (f[5] || '').trim(), shard: (f[6] || '').trim() === 'shard' };
+        }).filter(function (e) { return SLUG_RE.test(e.slug) && e.label; });
+    }
+    function readTsv(p) { try { return parseTsv(fs.readFileSync(p, 'utf8')); } catch (e) { return []; } }
+
+    // Vetro's launcher writes Samsung's Home row (in the user's order) to a list; that is the row shown here. Inputs and the
+    // launcher's own pills (key:, panel:) are left out: inputs have their own row. Without the list, the installed apps.
+    function appRow() {
+        var rows = readTsv(APPS_TSV).filter(function (e) { return !/^(key|panel|source):/.test(e.target) && e.target.replace(/^sys:/, '') !== cfg.selfAppId && !/^custom$/.test(e.slug); });
+        if (rows.length) return Promise.resolve({ from: 'launcher', apps: rows.map(function (e) { return { slug: e.slug, label: e.label, appId: e.target.replace(/^sys:/, '') }; }) });
+        return inventory().then(function (list) { return { from: 'inventory', apps: list }; });
+    }
+    function inventory() {
+        return request(vetro('/apps')).then(function (r) {
+            var d = jsonOf(r), apps = (d && d.apps) || [];
+            return apps.filter(function (a) { return a && a.show === true && a.disabled !== true && APP_ID_RE.test(a.appId || '') && !/^vetrotvapp/.test(a.appId) && a.appId !== cfg.selfAppId && a.system !== true; })
+                .map(function (a) { return { slug: 'app-' + a.appId.replace(/[^A-Za-z0-9_.-]/g, ''), label: a.name || a.appId, appId: a.appId, inv: true }; })
+                .sort(function (a, b) { return a.label.localeCompare(b.label); });
+        });
+    }
+    function allApps() {
+        var rows = readTsv(ALLAPPS_TSV).filter(function (e) { return !/^(key|panel|source):/.test(e.target) && e.target.replace(/^sys:/, '') !== cfg.selfAppId; });
+        if (rows.length) return Promise.resolve(rows.map(function (e) { return { slug: e.slug, label: e.label, appId: e.target.replace(/^sys:/, '') }; }));
+        return inventory();
+    }
+    function inputs() {
+        return request(vetro('/inputs'), { timeout: 8000 }).then(function (r) {
+            var d = jsonOf(r) || {};
+            var items = (d.items || []).filter(function (i) { return i && typeof i.sourceType === 'number'; }).map(function (i) {
+                return { sourceType: i.sourceType, family: i.family, label: i.family === 'tv' ? 'TV' : (i.label || ('HDMI ' + i.port)), name: i.name && i.name !== i.label ? i.name : '', connected: i.connected };
+            });
+            if (cfg.inputs.hideTv) items = items.filter(function (i) { return i.family !== 'tv'; });
+            // Samsung leaves ConnectionState out for an empty port: only a port it says is connected stays.
+            if (cfg.inputs.connectedOnly) items = items.filter(function (i) { return i.family === 'tv' || i.connected === true; });
+            return { items: items, current: typeof d.currentSourceType === 'number' ? d.currentSourceType : null };
+        }).catch(function () { return { items: [], current: null }; });
+    }
+
+    function findEntry(slug) {
+        var all = readTsv(APPS_TSV).concat(readTsv(ALLAPPS_TSV));
+        var e = all.filter(function (x) { return x.slug === slug; })[0];
+        if (e) return Promise.resolve(e);
+        return inventory().then(function (list) {
+            var a = list.filter(function (x) { return x.slug === slug; })[0];
+            return a ? { slug: a.slug, label: a.label, target: a.appId, inv: true } : null;
+        });
+    }
+    function openSlug(slug) {
+        return findEntry(slug).then(function (e) {
+            if (!e) throw new Error('No such app');
+            if (e.shard) return request(vetro('/plugins/launcher/api/open?slug=' + encodeURIComponent(e.slug)), { method: 'POST', body: '{}' }).then(function (r) {
+                if (r.status >= 300) throw new Error('Vetro did not open it (' + r.status + ')');
+                return { ok: true, via: 'shard' };
+            });
+            var appId = e.target.replace(/^sys:/, '');
+            if (!APP_ID_RE.test(appId)) throw new Error('Bad app id');
+            var cmd = (e.killFirst && APP_ID_RE.test(e.killFirst) ? 'app_launcher -k ' + e.killFirst + '; ' : '') + 'app_launcher -s ' + appId;
+            return exec(cmd, 15000).then(function () { return { ok: true, via: 'exec' }; }, function () {
+                return request(vetro('/apps/launch'), { method: 'POST', body: { appId: appId, confirmed: true } }).then(function (r) {
+                    if (r.status >= 300) throw new Error(((jsonOf(r) || {}).error) || ('Launch failed (' + r.status + ')'));
+                    return { ok: true, via: 'vetro' };
+                });
+            });
+        });
+    }
+    // Switching the input does not take the Home off the screen: the TV's viewer app is brought up afterwards, as Samsung's
+    // Home does, and it shows whatever input is now selected (live TV or HDMI). Choosing the input already on also just shows it.
+    var VIEWER = 'org.tizen.tv-viewer';
+    function showViewer() {
+        return exec('app_launcher -s ' + VIEWER, 15000).catch(function () {
+            return request(vetro('/apps/launch'), { method: 'POST', body: { appId: VIEWER, confirmed: true } });
+        });
+    }
+    function openSource(type) {
+        return request(vetro('/inputs'), { timeout: 8000 }).then(function (r) {
+            var cur = (jsonOf(r) || {}).currentSourceType;
+            if (cur === type) return null;
+            return request(vetro('/inputs'), { method: 'POST', body: { sourceType: type }, timeout: 15000 }).then(function (r2) {
+                var d = jsonOf(r2) || {};
+                if (r2.status >= 300 || d.ok === false) throw new Error(d.error || ('Input change failed (' + r2.status + ')'));
+            });
+        }).then(showViewer).then(function () { return { ok: true }; });
+    }
+    function iconFor(slug, res) {
+        return findEntry(slug).then(function (e) {
+            if (!e) return null;
+            var url = e.inv ? vetro('/apps/icon?appId=' + encodeURIComponent(e.target)) : vetro('/plugins/launcher/api/icon?slug=' + encodeURIComponent(e.slug));
+            return request(url, { max: 1048576 }).then(function (r) {
+                if (r.status !== 200 && e.inv !== true) return request(vetro('/apps/icon?appId=' + encodeURIComponent(e.target.replace(/^sys:/, ''))), { max: 1048576 });
+                return r;
+            });
+        }).then(function (r) {
+            if (!r || r.status !== 200) return send(res, 404, 'text/plain', 'no icon');
+            send(res, 200, r.headers['content-type'] || 'image/png', r.body, { 'cache-control': 'private, max-age=600' });
+        }).catch(function () { send(res, 404, 'text/plain', 'no icon'); });
+    }
+
+    // --- Home Assistant ---
+
+    function haGet(entity) {
+        if (!cfg.ha.token || !cfg.ha.url) return Promise.resolve(null);
+        return request(cfg.ha.url + '/api/states/' + entity, { headers: { authorization: 'Bearer ' + cfg.ha.token } }).then(function (r) {
+            return r.status === 200 ? jsonOf(r) : null;
+        }).catch(function () { return null; });
+    }
+    function haCall(domain, service, data) {
+        // VETRO_HOME_DRY=1 (the local preview) never changes anything in Home Assistant
+        if (process.env.VETRO_HOME_DRY === '1') { console.log('[dry] ' + domain + '.' + service + ' ' + JSON.stringify(data)); return Promise.resolve(true); }
+        return request(cfg.ha.url + '/api/services/' + domain + '/' + service, { method: 'POST', body: data, headers: { authorization: 'Bearer ' + cfg.ha.token } }).then(function (r) {
+            if (r.status >= 300) throw new Error('Home Assistant answered ' + r.status);
+            return true;
+        });
+    }
+    // Words the Home shows, in the TV's language when there is a list for it (the page sends ?lang=), else English.
+    var WORDS = {
+        en: { on: 'On', off: 'Off', onF: 'On', offF: 'Off', na: 'Unavailable', open: 'Open', closed: 'Closed', opening: 'Opening', closing: 'Closing',
+            heat: 'Heat', cool: 'Cool', auto: 'Auto', dry: 'Dry', fan_only: 'Fan', now: 'Now', scene: 'Scene', script: 'Script', locked: 'Locked', unlocked: 'Unlocked', jammed: 'Jammed' },
+        it: { on: 'Acceso', off: 'Spento', onF: 'Accesa', offF: 'Spenta', na: 'Non disponibile', open: 'Aperta', closed: 'Chiusa', opening: 'In apertura', closing: 'In chiusura',
+            heat: 'Caldo', cool: 'Freddo', auto: 'Auto', dry: 'Deumidifica', fan_only: 'Ventola', now: 'Ora', scene: 'Scena', script: 'Script', locked: 'Chiusa', unlocked: 'Aperta', jammed: 'Bloccata' }
+    };
+    var W = WORDS.en, DEC = '.';
+    function setLang(l) { l = String(l || '').slice(0, 2).toLowerCase(); W = WORDS[l] || WORDS.en; DEC = l === 'en' || !WORDS[l] ? '.' : ','; }
+    function num(v) { var n = parseFloat(v); return isNaN(n) ? null : n; }
+    function fmt(n, dec) { return n === null ? '' : n.toFixed(dec).replace('.', DEC); }
+
+    function valueOf(st, line) {
+        if (!st) return '—';
+        var s = String(st.state);
+        if (line && line.map && line.map[s] !== undefined) return line.map[s];
+        if (s === 'unavailable' || s === 'unknown') return '—';
+        var unit = st.attributes && st.attributes.unit_of_measurement || '';
+        var n = num(s);
+        if (n !== null && /^-?\d+(\.\d+)?$/.test(s)) {
+            if (unit === 'W' && Math.abs(n) >= 1000) return fmt(n / 1000, 1) + ' kW';
+            var dec = Math.abs(n) >= 100 || Math.round(n) === n ? 0 : 1;
+            return fmt(n, dec) + (unit ? (unit === '%' || unit === '°C' ? '' : ' ') + unit : '');
+        }
+        if (s === 'on') return W.on;
+        if (s === 'off') return W.off;
+        return s;
+    }
+
+    function hvac(s) { return s === 'heat_cool' ? W.auto : (W[s] && /^(heat|cool|auto|dry|fan_only|off)$/.test(s) ? W[s] : ''); }
+    function card(def, st) {
+        var id = def.entity, domain = id.split('.')[0];
+        var c = { entity: id, domain: domain, name: def.name || (st && st.attributes && st.attributes.friendly_name) || id, on: false, value: '—', sub: '', pct: null, adjustable: false, choosable: true, state: st ? st.state : 'unavailable' };
+        if (!st || st.state === 'unavailable') { c.value = W.na; c.choosable = false; return c; }
+        var a = st.attributes || {};
+        if (domain === 'light') {
+            c.on = st.state === 'on';
+            var modes = a.supported_color_modes || [];
+            c.adjustable = modes.length > 0 && !(modes.length === 1 && modes[0] === 'onoff');
+            c.pct = c.on && typeof a.brightness === 'number' ? Math.round(a.brightness / 2.55) : (c.on ? 100 : 0);
+            c.value = c.on ? (c.adjustable ? c.pct + '%' : W.onF) : W.offF;
+        } else if (domain === 'cover') {
+            var pos = typeof a.current_position === 'number' ? a.current_position : null;
+            c.on = st.state !== 'closed';
+            c.adjustable = pos !== null;
+            c.pct = pos;
+            var word = /^(open|closed|opening|closing)$/.test(st.state) ? W[st.state] : st.state;
+            c.value = pos !== null && st.state !== 'closed' ? word + ' (' + pos + '%)' : word;
+        } else if (domain === 'climate') {
+            c.on = st.state !== 'off';
+            c.adjustable = typeof a.temperature === 'number';
+            c.choosable = false;
+            c.value = (typeof a.temperature === 'number' ? fmt(a.temperature, 1) + '°' : '') + (hvac(st.state) ? ' · ' + hvac(st.state) : '');
+            if (typeof a.current_temperature === 'number') c.sub = W.now + ' ' + fmt(a.current_temperature, 1) + '°';
+        } else if (domain === 'switch' || domain === 'input_boolean' || domain === 'fan') {
+            c.on = st.state === 'on';
+            c.value = c.on ? W.on : W.off;
+            if (domain === 'fan' && typeof a.percentage === 'number') { c.adjustable = true; c.pct = a.percentage; if (c.on) c.value = a.percentage + '%'; }
+        } else if (domain === 'scene' || domain === 'script') {
+            c.value = domain === 'scene' ? W.scene : W.script;
+        } else if (domain === 'lock') {
+            c.on = st.state === 'unlocked';
+            c.choosable = false;
+            c.value = /^(locked|unlocked|jammed)$/.test(st.state) ? W[st.state] : st.state;
+        } else {
+            c.choosable = false;
+            c.on = st.state === 'on';
+            c.value = valueOf(st, null);
+        }
+        return c;
+    }
+
+    // --- the weather from Open-Meteo ---
+    // WMO weather codes to the conditions Home Assistant uses, so both sources draw the same icons and words.
+    function wmo(code, day) {
+        if (code === 0 || code === 1) return day ? 'sunny' : 'clear-night';
+        if (code === 2) return 'partlycloudy';
+        if (code === 3) return 'cloudy';
+        if (code === 45 || code === 48) return 'fog';
+        if (code >= 51 && code <= 67) return code === 65 || code === 67 ? 'pouring' : 'rainy';
+        if (code >= 71 && code <= 77) return 'snowy';
+        if (code >= 80 && code <= 82) return code === 82 ? 'pouring' : 'rainy';
+        if (code === 85 || code === 86) return 'snowy';
+        if (code >= 95) return code === 95 ? 'lightning' : 'lightning-rainy';
+        return 'cloudy';
+    }
+    var wxCache = null, wxAt = 0, wxKey = '', wxPending = null;
+    function netWeather() {
+        var w = cfg.weather;
+        if (w.lat === null || w.lon === null) return Promise.resolve(null);
+        var key = w.lat + ',' + w.lon + ',' + w.unit;
+        if (wxCache && wxKey === key && Date.now() - wxAt < 900000) return Promise.resolve(wxCache);
+        if (wxPending) return wxPending;
+        var url = METEO + '/v1/forecast?latitude=' + w.lat + '&longitude=' + w.lon +
+            '&current=temperature_2m,weather_code,is_day&timezone=auto' + (w.unit === 'f' ? '&temperature_unit=fahrenheit' : '');
+        wxPending = always(request(url, { timeout: 10000, max: 65536 }).then(function (r) {
+            var d = r.status === 200 ? jsonOf(r) : null, cur = d && d.current;
+            if (!cur || typeof cur.temperature_2m !== 'number') throw new Error('Open-Meteo answered ' + r.status);
+            wxCache = { condition: wmo(cur.weather_code, cur.is_day === 1), temp: cur.temperature_2m, unit: w.unit === 'f' ? '°F' : '°C', city: w.city, credit: 'Open-Meteo' };
+            wxAt = Date.now(); wxKey = key;
+            return wxCache;
+        }).catch(function () { return wxKey === key ? wxCache : null; }), function () { wxPending = null; });
+        return wxPending;
+    }
+    function geocode(q, lang) {
+        var url = GEO + '/v1/search?count=6&format=json&language=' + encodeURIComponent(lang) + '&name=' + encodeURIComponent(q);
+        return request(url, { timeout: 10000, max: 262144 }).then(function (r) {
+            var d = r.status === 200 ? jsonOf(r) : null;
+            return ((d && d.results) || []).map(function (x) {
+                return { name: x.name, region: [x.admin1, x.country].filter(Boolean).join(', '), lat: x.latitude, lon: x.longitude };
+            });
+        });
+    }
+
+    function haState() {
+        if (haCache && Date.now() - haAt < 8000) return Promise.resolve(haCache);
+        if (haPending) return haPending;
+        var ids = [];
+        if (cfg.weather.source === 'ha' && cfg.weather.entity) ids.push(cfg.weather.entity);
+        cfg.info.forEach(function (l) { ids.push(l.entity); });
+        cfg.cards.forEach(function (c) { ids.push(c.entity); });
+        var unique = ids.filter(function (x, i) { return ids.indexOf(x) === i; }), map = {};
+        var net = cfg.weather.source === 'internet' ? netWeather() : Promise.resolve(null);
+        haPending = Promise.all(unique.map(function (id) { return haGet(id).then(function (s) { map[id] = s; }); }).concat([net])).then(function (all) {
+            var w = cfg.weather.source === 'ha' && cfg.weather.entity ? map[cfg.weather.entity] : null, wa = w && w.attributes || {};
+            var out = {
+                configured: !!cfg.ha.token,
+                weather: cfg.weather.source === 'internet' ? all[all.length - 1] :
+                    (w && w.state !== 'unavailable' ? { condition: w.state, temp: typeof wa.temperature === 'number' ? wa.temperature : null, unit: wa.temperature_unit || '°C', city: cfg.weather.city } : null),
+                info: cfg.info.map(function (l) { return { icon: l.icon, label: l.label || (map[l.entity] && map[l.entity].attributes.friendly_name) || l.entity, value: valueOf(map[l.entity], l) }; }),
+                cards: cfg.cards.map(function (c) { return card(c, map[c.entity]); })
+            };
+            haCache = out; haAt = Date.now();
+            return out;
+        });
+        haPending = always(haPending, function () { haPending = null; });
+        return haPending;
+    }
+
+    function haAct(entity, op) {
+        var def = cfg.cards.filter(function (c) { return c.entity === entity; })[0];
+        if (!def) return Promise.reject(new Error('Not a card on Home'));
+        return haGet(entity).then(function (st) {
+            if (!st) throw new Error('Entity unavailable');
+            var c = card(def, st), d = c.domain, a = st.attributes || {}, data = { entity_id: entity };
+            haCache = null;
+            if (op === 'toggle') {
+                if (!c.choosable) throw new Error('Nothing to switch');
+                if (d === 'scene' || d === 'script') return haCall(d, 'turn_on', data);
+                if (d === 'cover') return haCall('cover', 'toggle', data);
+                return haCall(d === 'input_boolean' ? 'input_boolean' : d, 'toggle', data);
+            }
+            var up = op === 'up';
+            if (op !== 'up' && op !== 'down') throw new Error('Unknown action');
+            if (d === 'light') { data.brightness_step_pct = up ? 10 : -10; return haCall('light', 'turn_on', data); }
+            if (d === 'cover' && typeof a.current_position === 'number') { data.position = Math.max(0, Math.min(100, a.current_position + (up ? 10 : -10))); return haCall('cover', 'set_cover_position', data); }
+            if (d === 'climate' && typeof a.temperature === 'number') {
+                var step = a.target_temp_step || 0.5;
+                data.temperature = Math.round((a.temperature + (up ? step : -step)) * 10) / 10;
+                if (typeof a.max_temp === 'number') data.temperature = Math.min(a.max_temp, data.temperature);
+                if (typeof a.min_temp === 'number') data.temperature = Math.max(a.min_temp, data.temperature);
+                return haCall('climate', 'set_temperature', data);
+            }
+            if (d === 'fan') { data.percentage_step = 10; return haCall('fan', up ? 'increase_speed' : 'decrease_speed', data); }
+            throw new Error('Cannot adjust this one');
+        });
+    }
+
+    // --- wallpapers ---
+
+    function wallFile(slot) {
+        var own = path.join(WALLS, 'own-' + slot + '.jpg'), set = path.join(WALLS, cfg.wallpaper.set + '-' + slot + '.jpg');
+        if (cfg.wallpaper.set === 'none') return null;
+        if (fs.existsSync(own)) return own;          // an uploaded picture wins over the set, for its slot
+        if (fs.existsSync(set)) return set;
+        return null;
+    }
+    function wallVersions() {
+        var v = {};
+        SLOTS.forEach(function (s) { var f = wallFile(s); if (f) { try { v[s] = Math.round(fs.statSync(f).mtime.getTime() / 1000); } catch (e) { /* none */ } } });
+        return v;
+    }
+    function ownWalls() { return SLOTS.filter(function (s) { return fs.existsSync(path.join(WALLS, 'own-' + s + '.jpg')); }); }
+    function downloadSet(name) {
+        var set = WALL_SETS[name];
+        if (!set) return Promise.reject(new Error('Unknown set'));
+        if (wallJob) return wallJob;
+        mkdirs(WALLS);
+        wallJob = request(set.base + 'SHA256SUMS', { timeout: 15000 }).then(function (r) {
+            if (r.status !== 200) throw new Error('Checksums not found (' + r.status + ')');
+            var sums = {};
+            r.body.toString('utf8').split('\n').forEach(function (l) { var m = /^([0-9a-f]{64})\s+\*?(\S+)$/.exec(l.trim()); if (m) sums[m[2]] = m[1]; });
+            return SLOTS.reduce(function (p, slot) {
+                return p.then(function () {
+                    var rel = set.prefix + slot + '.jpg';
+                    return request(set.base + rel, { timeout: 30000, max: 8388608 }).then(function (img) {
+                        if (img.status !== 200) throw new Error(rel + ': ' + img.status);
+                        var sha = crypto.createHash('sha256').update(img.body).digest('hex');
+                        if (sums[rel] && sums[rel] !== sha) throw new Error(rel + ': checksum does not match');
+                        fs.writeFileSync(path.join(WALLS, name + '-' + slot + '.jpg'), img.body);
+                    });
+                });
+            }, Promise.resolve());
+        }).then(function () { return { ok: true }; });
+        wallJob = always(wallJob, function () { wallJob = null; });
+        return wallJob;
+    }
+    function saveUpload(slot, b64) {
+        if (SLOTS.indexOf(slot) < 0) throw new Error('Unknown slot');
+        mkdirs(WALLS);
+        var f = path.join(WALLS, 'own-' + slot + '.jpg');
+        if (!b64) { try { fs.unlinkSync(f); } catch (e) { /* none */ } return; }
+        var jpg = buf(String(b64).replace(/^data:image\/jpeg;base64,/, ''), 'base64');
+        if (jpg.length < 4 || jpg[0] !== 0xff || jpg[1] !== 0xd8) throw new Error('Not a JPEG');
+        fs.writeFileSync(f, jpg);
+    }
+
+    // --- the Home page server ---
+
+    function pageState() {
+        return Promise.all([cfg.rows.apps ? appRow() : Promise.resolve({ apps: [] }), cfg.rows.inputs ? inputs() : Promise.resolve({ items: [], current: null })]).then(function (r) {
+            var hidden = cfg.hidden || [];
+            return {
+                build: BUILD, labels: cfg.labels, rows: cfg.rows, darkening: cfg.darkening, idleMinutes: cfg.idleMinutes,
+                wallpaper: { drift: cfg.wallpaper.drift, crossfade: cfg.wallpaper.crossfade, versions: wallVersions() },
+                apps: r[0].apps.filter(function (a) { return hidden.indexOf(a.slug) < 0; }), appsFrom: r[0].from || null, appsTotal: r[0].apps.length,
+                inputs: r[1].items, currentSource: r[1].current, haCards: cfg.rows.ha && cfg.cards.length > 0
+            };
+        });
+    }
+
+    function handle(req, res) {
+        var url = req.url.split('?')[0], m;
+        if (!fromThisTv(req)) { res.writeHead(403); return res.end(); }
+        recent.push(new Date().toISOString().slice(11, 19) + ' ' + req.method + ' ' + req.url.slice(0, 60) + ' o=' + (req.headers.origin || '-'));
+        if (recent.length > 12) recent.shift();
+        // The TV app asks for /api/ping from its own (local file) page: answered to any origin, with CORS, and noted for status().
+        if (url === '/api/ping') {
+            lastPing = { at: new Date().toISOString(), origin: req.headers.origin || null, ua: String(req.headers['user-agent'] || '').slice(0, 120) };
+            if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', '', { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET' });
+            return send(res, 200, 'application/json', '{"ok":true}', { 'access-control-allow-origin': '*' });
+        }
+        // The page is opened by the TV app only; a browser page elsewhere has no business here.
+        if (req.headers.origin && req.headers.origin !== 'null' && !/^file:/.test(req.headers.origin)) {
+            var oh = /^http:\/\/([^\/:]+|\[[^\]]+\])(?::(\d+))?$/.exec(req.headers.origin);
+            if (!oh || ownAddresses().concat(['localhost']).indexOf(oh[1].replace(/^\[|\]$/g, '')) < 0) return json(res, { error: 'origin' }, 403);
+        }
+        if (req.method === 'GET' && (url === '/' || url === '/index.html')) return fs.readFile(file('home.html'), function (e, d) { e ? send(res, 500, 'text/plain', 'missing') : send(res, 200, 'text/html; charset=utf-8', d); });
+        if (req.method === 'GET' && (url === '/home.js' || url === '/home.css')) return fs.readFile(file(url.slice(1)), function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, url === '/home.js' ? 'application/javascript; charset=utf-8' : 'text/css; charset=utf-8', d); });
+        if (req.method === 'GET' && url === '/fonts.css') return fs.readFile(file('fonts.css'), function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, 'text/css', d, { 'cache-control': 'max-age=86400' }); });
+        if (req.method === 'GET' && url === '/api/state') return pageState().then(function (d) { json(res, d); }, function (e) { json(res, { error: e.message }, 503); });
+        if (req.method === 'GET' && url === '/api/allapps') return allApps().then(function (d) { json(res, { apps: d }); }, function (e) { json(res, { error: e.message }, 503); });
+        var lm = /[?&]lang=([A-Za-z-]{2,10})/.exec(req.url);
+        if (lm) { var was = W; setLang(lm[1]); if (W !== was) haCache = null; }
+        if (req.method === 'GET' && url === '/api/ha') return haState().then(function (d) { json(res, d); }, function (e) { json(res, { error: e.message }, 503); });
+        if (req.method === 'GET' && (m = /^\/api\/icon\/([A-Za-z0-9_.-]{1,64})$/.exec(url))) return iconFor(m[1], res);
+        if (req.method === 'GET' && (m = /^\/wall\/(morning|afternoon|evening|night)$/.exec(url))) {
+            var f = wallFile(m[1]);
+            if (!f) return send(res, 404, 'text/plain', '');
+            return fs.readFile(f, function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, 'image/jpeg', d, { 'cache-control': 'max-age=31536000' }); });
+        }
+        if (req.method === 'POST' && url === '/api/open') return readJson(req, 4096, function (e, p) {
+            if (e) return json(res, { error: e.message }, 400);
+            var job = typeof p.sourceType === 'number' ? openSource(p.sourceType) : (SLUG_RE.test(p.slug || '') ? openSlug(p.slug) : Promise.reject(new Error('Nothing to open')));
+            job.then(function (d) { json(res, d); }, function (x) { json(res, { ok: false, error: x.message }, 409); });
+        });
+        if (req.method === 'POST' && url === '/api/ha/act') return readJson(req, 4096, function (e, p) {
+            if (e) return json(res, { error: e.message }, 400);
+            haAct(p.entity, p.op).then(function () { return haState(); }).then(function (d) { json(res, d); }, function (x) { json(res, { ok: false, error: x.message }, 409); });
+        });
+        json(res, { error: 'not found' }, 404);
+    }
+
+    function startServer() {
+        if (server) return;
+        server = http.createServer(function (req, res) {
+            try { handle(req, res); } catch (e) { lastError = e.message; try { json(res, { error: 'internal' }, 500); } catch (x) { /* gone */ } }
+        });
+        server.on('error', function (e) { lastError = 'Server: ' + e.message; listening = false; });
+        server.listen(cfg.port, process.env.VETRO_HOME_BIND || DEFAULTS.bind, function () { listening = true; lastError = null; });
+    }
+    function stopServer() {
+        if (!server) return;
+        try { server.close(); } catch (e) { /* closed */ }
+        server = null; listening = false;
+    }
+
+    // --- inside Vetro: the settings page and its routes ---
+
+    function publicConfig() {
+        var c = clone(cfg);
+        c.ha.hasToken = !!cfg.ha.token;
+        delete c.ha.token;
+        return c;
+    }
+    function entities() {
+        if (!cfg.ha.token) return Promise.resolve([]);
+        return request(cfg.ha.url + '/api/states', { headers: { authorization: 'Bearer ' + cfg.ha.token }, timeout: 15000, max: 33554432 }).then(function (r) {
+            var list = r.status === 200 ? jsonOf(r) || [] : [];
+            return list.map(function (s) { var a = s.attributes || {}; return { id: s.entity_id, name: a.friendly_name || '', state: valueOf(s, null), raw: String(s.state).slice(0, 40), unit: a.unit_of_measurement || '' }; })
+                .sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+        });
+    }
+
+    return {
+        start: function () { cfg = merge(DEFAULTS, safeConfig()); startServer(); },
+        stop: function () { stopServer(); },
+        status: function () { return { port: cfg.port, listening: listening, error: lastError, lastPing: lastPing, recent: recent, ha: !!cfg.ha.token, wallpaper: cfg.wallpaper.set }; },
+        route: function (req, res, sub) {
+            if (sub === 'ui' && req.method === 'GET') { fs.readFile(file('ui.html'), function (e, d) { e ? send(res, 500, 'text/plain', 'missing') : send(res, 200, 'text/html; charset=utf-8', d); }); return true; }
+            if (sub === 'config' && req.method === 'GET') { json(res, { config: publicConfig(), status: { listening: listening, error: lastError, walls: wallVersions(), own: ownWalls() } }); return true; }
+            if (sub === 'config' && req.method === 'POST') {
+                readJson(req, 65536, function (e, p) {
+                    if (e) return json(res, { ok: false, error: e.message }, 400);
+                    var portWas = cfg.port;
+                    try { save(cleanConfig(p, cfg)); } catch (x) { return json(res, { ok: false, error: x.message }, 500); }
+                    haCache = null; wxCache = null;
+                    if (cfg.port !== portWas) { stopServer(); startServer(); }
+                    json(res, { ok: true, config: publicConfig() });
+                });
+                return true;
+            }
+            if (sub === 'entities' && req.method === 'GET') { entities().then(function (d) { json(res, { entities: d }); }, function (e) { json(res, { entities: [], error: e.message }); }); return true; }
+            // Try an address and a token (or the saved one) before keeping them.
+            if (sub === 'test' && req.method === 'POST') {
+                readJson(req, 4096, function (e, p) {
+                    if (e) return json(res, { ok: false, error: e.message }, 400);
+                    var url = str(p.url, 200).replace(/\/+$/, '') || cfg.ha.url, tok = (typeof p.token === 'string' && p.token.trim()) || cfg.ha.token;
+                    if (!/^https?:\/\/[A-Za-z0-9.:\[\]-]+(\/.*)?$/.test(url)) return json(res, { ok: false, error: 'Not a valid address' });
+                    if (!tok) return json(res, { ok: false, error: 'A token is needed' });
+                    request(url + '/api/config', { headers: { authorization: 'Bearer ' + tok }, timeout: 8000 }).then(function (r) {
+                        if (r.status === 401) return json(res, { ok: false, error: 'Home Assistant refused the token' });
+                        if (r.status !== 200) return json(res, { ok: false, error: 'Home Assistant answered ' + r.status });
+                        var d = jsonOf(r) || {};
+                        json(res, { ok: true, name: d.location_name || 'Home Assistant', version: d.version || '' });
+                    }, function (x) { json(res, { ok: false, error: 'Cannot reach it: ' + x.message }); });
+                });
+                return true;
+            }
+            // How lines would read on the TV, for the preview on the settings page.
+            if (sub === 'values' && req.method === 'POST') {
+                readJson(req, 16384, function (e, p) {
+                    if (e) return json(res, { ok: false, error: e.message }, 400);
+                    var lines = (Array.isArray(p.lines) ? p.lines : []).slice(0, 4).filter(function (l) { return l && ENTITY_RE.test(l.entity || ''); });
+                    Promise.all(lines.map(function (l) { return haGet(l.entity).then(function (st) { return valueOf(st, l); }); }))
+                        .then(function (v) { json(res, { values: v }); }, function (x) { json(res, { values: [], error: x.message }); });
+                });
+                return true;
+            }
+            if (sub === 'icon' && req.method === 'GET') {
+                var is = /[?&]slug=([A-Za-z0-9_.-]{1,64})/.exec(req.url);
+                if (!is) { send(res, 404, 'text/plain', ''); return true; }
+                iconFor(is[1], res);
+                return true;
+            }
+            if (sub === 'geocode' && req.method === 'GET') {
+                var gq = /[?&]q=([^&]{1,120})/.exec(req.url), gl = /[?&]lang=([a-z]{2})/.exec(req.url), q = '';
+                try { q = gq ? decodeURIComponent(gq[1].replace(/\+/g, ' ')).trim() : ''; } catch (x) { q = ''; }
+                if (q.length < 2) { json(res, { results: [] }); return true; }
+                geocode(q, gl ? gl[1] : 'en').then(function (d) { json(res, { results: d }); }, function (x) { json(res, { results: [], error: x.message }); });
+                return true;
+            }
+            if (sub === 'weather' && req.method === 'GET') {
+                setLang('en'); haCache = null;
+                haState().then(function (d) { json(res, { weather: d.weather }); }, function (x) { json(res, { weather: null, error: x.message }); });
+                return true;
+            }
+            if (sub === 'apps' && req.method === 'GET') { appRow().then(function (d) { json(res, d); }, function (e) { json(res, { apps: [], error: e.message }); }); return true; }
+            if (sub === 'wallset' && req.method === 'POST') {
+                readJson(req, 4096, function (e, p) {
+                    if (e) return json(res, { ok: false, error: e.message }, 400);
+                    var name = p && p.set;
+                    var next = cleanConfig({ wallpaper: { set: name } }, cfg);
+                    save(next);
+                    if (!WALL_SETS[name]) return json(res, { ok: true, walls: wallVersions(), own: ownWalls() });
+                    downloadSet(name).then(function () { json(res, { ok: true, walls: wallVersions(), own: ownWalls() }); }, function (x) { json(res, { ok: false, error: x.message }, 502); });
+                });
+                return true;
+            }
+            if (sub === 'wall' && req.method === 'GET') {
+                var ws = /[?&]slot=(morning|afternoon|evening|night)/.exec(req.url), wf = ws && wallFile(ws[1]);
+                if (!wf) { send(res, 404, 'text/plain', ''); return true; }
+                fs.readFile(wf, function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, 'image/jpeg', d, { 'cache-control': 'private, max-age=60' }); });
+                return true;
+            }
+            if (sub === 'upload' && req.method === 'POST') {
+                readJson(req, 12582912, function (e, p) {
+                    if (e) return json(res, { ok: false, error: e.message }, 400);
+                    try { saveUpload(p.slot, p.data); } catch (x) { return json(res, { ok: false, error: x.message }, 400); }
+                    json(res, { ok: true, walls: wallVersions(), own: ownWalls() });
+                });
+                return true;
+            }
+            return false;
+        }
+    };
+};
+
+module.exports.cleanConfig = cleanConfig;
+module.exports.DEFAULTS = DEFAULTS;
