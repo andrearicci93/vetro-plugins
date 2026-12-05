@@ -4,7 +4,7 @@ A Home screen for the Home key, in the style of [Glasshouse](https://github.com/
 a large clock, the weather and up to four Home Assistant values at the top, then rows of apps and inputs (and, if you
 want them, Home Assistant cards) over a wallpaper that changes with the time of day.
 
-The Shard serves the Home page; a small TV app (`VetroHome.wgt`, from the
+The Shard serves the Home page; a small TV app (`VetroHome.wgt`, in the Apps2Samsung catalog and TV-Store, or from the
 [project's releases](https://github.com/itsjustdeepred/vetro-home/releases)) opens it, and Vetro starts that app when
 the Home key is pressed (Vetro → Launcher → Custom launcher). Setup is described in the
 [project's README](https://github.com/itsjustdeepred/vetro-home#install). Its settings are the **Home** tab under Vetro Shards.
@@ -34,6 +34,9 @@ package's process on 127.0.0.1 but does let it reach the TV's LAN address. A req
   list says that app must be closed first).
 - `app_launcher -s org.tizen.tv-viewer`: shows the picture after you pick an input, as Samsung's Home does.
 
+Uninstalling an app from All apps goes through Vetro's `/components/action` (`uninstall`), only for a user package the
+TV marks removable with nothing protected in it, never Vetro or this Home's app, and only after a second OK.
+
 The app ids come from Vetro's own launcher lists and are checked against `[A-Za-z0-9_.-]`. Without `exec` it falls back
 to Vetro's `/apps/launch`.
 
@@ -44,7 +47,8 @@ Settings in `ctx.config`. Wallpapers in `/opt/usr/home/owner/share/vetro-home/wa
 ## Remote
 
 Arrows move, OK opens an app or switches input. On a Home Assistant card OK switches it; holding OK adjusts it
-(left/right or CH −/+). Back does nothing on the Home.
+(left/right or CH −/+). Holding OK on an app opens a menu: move or remove on the Home row; open, add to Home or
+uninstall in All apps. The gear tile opens the quick settings. Back does nothing on the Home.
 
 Tested on a Samsung TV with Tizen 9.0 and Vetro 0.7.3. Written with the help of an AI coding assistant (Claude);
 the author reviewed it and tested it on that TV.

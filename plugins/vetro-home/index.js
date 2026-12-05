@@ -49,6 +49,9 @@ var DEFAULTS = {
     inputs: { connectedOnly: true, hideTv: false },
     labels: true,
     hidden: [],
+    // the Home row as arranged on the TV: its order, and apps added to it from All apps
+    order: [],
+    added: [],
     wallpaper: { set: 'landscape', drift: true, crossfade: true },
     darkening: 100,
     idleMinutes: 5
@@ -129,6 +132,8 @@ function cleanConfig(p, old) {
     if (p.inputs) ['connectedOnly', 'hideTv'].forEach(function (k) { if (typeof p.inputs[k] === 'boolean') c.inputs[k] = p.inputs[k]; });
     if (typeof p.labels === 'boolean') c.labels = p.labels;
     if (Array.isArray(p.hidden)) c.hidden = p.hidden.filter(function (s) { return SLUG_RE.test(s); }).slice(0, 100);
+    if (Array.isArray(p.order)) c.order = p.order.filter(function (s, i, a) { return SLUG_RE.test(s) && a.indexOf(s) === i; }).slice(0, 200);
+    if (Array.isArray(p.added)) c.added = p.added.filter(function (s, i, a) { return SLUG_RE.test(s) && a.indexOf(s) === i; }).slice(0, 100);
     if (p.wallpaper) {
         if (p.wallpaper.set === 'none' || WALL_SETS[p.wallpaper.set] || p.wallpaper.set === 'own') c.wallpaper.set = p.wallpaper.set;
         if (typeof p.wallpaper.drift === 'boolean') c.wallpaper.drift = p.wallpaper.drift;
@@ -226,7 +231,21 @@ module.exports = function (ctx) {
 
     // Vetro's launcher writes Samsung's Home row (in the user's order) to a list; that is the row shown here. Inputs and the
     // launcher's own pills (key:, panel:) are left out: inputs have their own row. Without the list, the installed apps.
-    function appRow() {
+    function appRow() { return baseRow().then(arrange); }
+    // The apps added from All apps join the row; then the order chosen on the TV, with apps it has not seen yet at the end.
+    function arrange(r) {
+        var list = r.apps.slice(), have = list.map(function (a) { return a.slug; });
+        var want = (cfg.added || []).filter(function (s) { return have.indexOf(s) < 0; });
+        return (want.length ? allApps().catch(function () { return []; }) : Promise.resolve([])).then(function (all) {
+            want.forEach(function (s) { var a = all.filter(function (x) { return x.slug === s; })[0]; if (a) { list.push({ slug: a.slug, label: a.label, appId: a.appId, added: true }); } });
+            var order = cfg.order || [], bySlug = {};
+            list.forEach(function (a) { bySlug[a.slug] = a; });
+            var out = order.filter(function (s) { return bySlug[s]; }).map(function (s) { return bySlug[s]; });
+            list.forEach(function (a) { if (order.indexOf(a.slug) < 0) out.push(a); });
+            return { from: r.from, apps: out };
+        });
+    }
+    function baseRow() {
         var rows = readTsv(APPS_TSV).filter(function (e) { return !/^(key|panel|source):/.test(e.target) && e.target.replace(/^sys:/, '') !== cfg.selfAppId && !/^custom$/.test(e.slug); });
         if (rows.length) return Promise.resolve({ from: 'launcher', apps: rows.map(function (e) { return { slug: e.slug, label: e.label, appId: e.target.replace(/^sys:/, '') }; }) });
         return inventory().then(function (list) { return { from: 'inventory', apps: list }; });
@@ -243,6 +262,114 @@ module.exports = function (ctx) {
         var rows = readTsv(ALLAPPS_TSV).filter(function (e) { return !/^(key|panel|source):/.test(e.target) && e.target.replace(/^sys:/, '') !== cfg.selfAppId; });
         if (rows.length) return Promise.resolve(rows.map(function (e) { return { slug: e.slug, label: e.label, appId: e.target.replace(/^sys:/, '') }; }));
         return inventory();
+    }
+    // Vetro's full inventory, kept for half a minute: it says which packages the TV lets go.
+    var invRaw = null, invAt = 0;
+    function rawInventory(fresh) {
+        if (!fresh && invRaw && Date.now() - invAt < 30000) return Promise.resolve(invRaw);
+        return request(vetro('/apps'), { timeout: 20000, max: 8388608 }).then(function (r) {
+            var d = jsonOf(r);
+            if (!d || !Array.isArray(d.apps)) throw new Error('Vetro did not list the apps');
+            invRaw = d.apps; invAt = Date.now();
+            return invRaw;
+        });
+    }
+    // The same rule as Vetro's own page: a user package the TV marks removable, with nothing protected in it, and never
+    // Vetro itself or this Home's app.
+    function removable(inv, appId) {
+        var a = inv.filter(function (x) { return x && x.appId === appId; })[0];
+        if (!a || a.system !== false || a.removable !== true || typeof a.packageId !== 'string') return false;
+        var bad = function (x) { return x.protected === true || /^vetrotvapp(\.|$)/.test(x.appId || '') || /^com\.samsung\.tv\.coba\.adagent/.test(x.appId || '') || x.appId === cfg.selfAppId; };
+        return !inv.filter(function (x) { return x && x.packageId === a.packageId; }).some(bad);
+    }
+    function allAppsForPage() {
+        return Promise.all([allApps(), appRow(), rawInventory().catch(function () { return null; })]).then(function (r) {
+            var hidden = cfg.hidden || [], home = r[1].apps.filter(function (a) { return hidden.indexOf(a.slug) < 0; }).map(function (a) { return a.slug; });
+            return r[0].map(function (a) {
+                return { slug: a.slug, label: a.label, inHome: home.indexOf(a.slug) >= 0, removable: !!(r[2] && a.appId && removable(r[2], a.appId)) };
+            });
+        });
+    }
+    function keepOnly(list, slug) { return (list || []).filter(function (s) { return s !== slug; }); }
+    // Changes to the Home row made on the TV: hide, add, or a new order of the apps shown.
+    function editRow(p) {
+        var c = clone(cfg), slug = p && p.slug;
+        if (p.op === 'order') {
+            if (!Array.isArray(p.slugs)) return Promise.reject(new Error('No order'));
+            return appRow().then(function (r) {
+                var known = r.apps.map(function (a) { return a.slug; });
+                var shown = p.slugs.filter(function (s) { return known.indexOf(s) >= 0; });
+                // the hidden ones keep their place after the shown ones
+                c.order = shown.concat(known.filter(function (s) { return shown.indexOf(s) < 0; }));
+                save(cleanConfig({ order: c.order }, cfg));
+                return { ok: true };
+            });
+        }
+        if (!SLUG_RE.test(slug || '')) return Promise.reject(new Error('No app'));
+        if (p.op === 'hide') {
+            if ((c.added || []).indexOf(slug) >= 0) c.added = keepOnly(c.added, slug);
+            else if (c.hidden.indexOf(slug) < 0) c.hidden.push(slug);
+            save(cleanConfig({ hidden: c.hidden, added: c.added }, cfg));
+            return Promise.resolve({ ok: true });
+        }
+        if (p.op === 'add') {
+            return Promise.all([baseRow(), allApps()]).then(function (r) {
+                if (!r[1].some(function (a) { return a.slug === slug; }) && !r[0].apps.some(function (a) { return a.slug === slug; })) throw new Error('Unknown app');
+                c.hidden = keepOnly(c.hidden, slug);
+                if (!r[0].apps.some(function (a) { return a.slug === slug; }) && c.added.indexOf(slug) < 0) c.added.push(slug);
+                c.order = keepOnly(c.order, slug);
+                if (c.order.length) c.order.push(slug);
+                save(cleanConfig({ hidden: c.hidden, added: c.added, order: c.order }, cfg));
+                return { ok: true };
+            });
+        }
+        return Promise.reject(new Error('Unknown change'));
+    }
+    function uninstall(slug) {
+        return findEntry(slug).then(function (e) {
+            if (!e || e.shard) throw new Error('Not an app');
+            var appId = String(e.target || '').replace(/^sys:/, '');
+            return rawInventory(true).then(function (inv) {
+                if (!removable(inv, appId)) throw new Error('The TV does not let this app go');
+                return request(vetro('/components/action'), { method: 'POST', body: { action: 'uninstall', appId: appId }, timeout: 180000 });
+            }).then(function (r) {
+                var d = jsonOf(r) || {};
+                if (r.status !== 200 || d.ok === false) throw new Error(d.error || ('Vetro answered ' + r.status));
+                if (d.verified !== true) throw new Error('The TV did not confirm it');
+                invRaw = null;
+                save(cleanConfig({ hidden: keepOnly(cfg.hidden, slug), added: keepOnly(cfg.added, slug), order: keepOnly(cfg.order, slug) }, cfg));
+                return { ok: true };
+            });
+        });
+    }
+    // The quick settings on the TV itself: only what a remote can change in a second. The address, the token, the place
+    // and the entities stay on the page inside Vetro.
+    function tvSettings() {
+        return {
+            wallpaper: { set: cfg.wallpaper.set, drift: cfg.wallpaper.drift, crossfade: cfg.wallpaper.crossfade },
+            sets: ['landscape', 'abstract'].concat(ownWalls().length ? ['own'] : []).concat(['none']),
+            darkening: cfg.darkening, idleMinutes: cfg.idleMinutes, labels: cfg.labels,
+            weather: { source: cfg.weather.source, unit: cfg.weather.unit },
+            weatherSources: ['internet'].concat(cfg.weather.entity && cfg.ha.token ? ['ha'] : []).concat(['off']),
+            rows: { inputs: cfg.rows.inputs, ha: cfg.rows.ha }, hasCards: cfg.cards.length > 0 && !!cfg.ha.token,
+            inputs: { connectedOnly: cfg.inputs.connectedOnly }
+        };
+    }
+    function setTvSettings(p) {
+        var q = {};
+        if (p.wallpaper) q.wallpaper = { set: p.wallpaper.set, drift: p.wallpaper.drift, crossfade: p.wallpaper.crossfade };
+        if (p.darkening !== undefined) q.darkening = p.darkening;
+        if (p.idleMinutes !== undefined) q.idleMinutes = p.idleMinutes;
+        if (typeof p.labels === 'boolean') q.labels = p.labels;
+        if (p.weather) q.weather = { source: p.weather.source, unit: p.weather.unit };
+        if (p.rows) q.rows = { inputs: p.rows.inputs, ha: p.rows.ha };      // the apps row stays: these settings live on it
+        if (p.inputs) q.inputs = { connectedOnly: p.inputs.connectedOnly };
+        var setWas = cfg.wallpaper.set;
+        save(cleanConfig(q, cfg));
+        haCache = null; wxCache = null;
+        var name = cfg.wallpaper.set, missing = WALL_SETS[name] && SLOTS.some(function (sl) { return !fs.existsSync(path.join(WALLS, name + '-' + sl + '.jpg')); });
+        if (name !== setWas && missing) return downloadSet(name).then(tvSettings);
+        return Promise.resolve(tvSettings());
     }
     function inputs() {
         return request(vetro('/inputs'), { timeout: 8000 }).then(function (r) {
@@ -583,7 +710,7 @@ module.exports = function (ctx) {
         if (req.method === 'GET' && (url === '/home.js' || url === '/home.css')) return fs.readFile(file(url.slice(1)), function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, url === '/home.js' ? 'application/javascript; charset=utf-8' : 'text/css; charset=utf-8', d); });
         if (req.method === 'GET' && url === '/fonts.css') return fs.readFile(file('fonts.css'), function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, 'text/css', d, { 'cache-control': 'max-age=86400' }); });
         if (req.method === 'GET' && url === '/api/state') return pageState().then(function (d) { json(res, d); }, function (e) { json(res, { error: e.message }, 503); });
-        if (req.method === 'GET' && url === '/api/allapps') return allApps().then(function (d) { json(res, { apps: d }); }, function (e) { json(res, { error: e.message }, 503); });
+        if (req.method === 'GET' && url === '/api/allapps') return allAppsForPage().then(function (d) { json(res, { apps: d }); }, function (e) { json(res, { error: e.message }, 503); });
         var lm = /[?&]lang=([A-Za-z-]{2,10})/.exec(req.url);
         if (lm) { var was = W; setLang(lm[1]); if (W !== was) haCache = null; }
         if (req.method === 'GET' && url === '/api/ha') return haState().then(function (d) { json(res, d); }, function (e) { json(res, { error: e.message }, 503); });
@@ -597,6 +724,22 @@ module.exports = function (ctx) {
             if (e) return json(res, { error: e.message }, 400);
             var job = typeof p.sourceType === 'number' ? openSource(p.sourceType) : (SLUG_RE.test(p.slug || '') ? openSlug(p.slug) : Promise.reject(new Error('Nothing to open')));
             job.then(function (d) { json(res, d); }, function (x) { json(res, { ok: false, error: x.message }, 409); });
+        });
+        if (req.method === 'GET' && url === '/api/settings') return json(res, tvSettings());
+        if (req.method === 'POST' && url === '/api/settings') return readJson(req, 4096, function (e, p) {
+            if (e) return json(res, { error: e.message }, 400);
+            req.setTimeout(240000);
+            setTvSettings(p || {}).then(function (d) { json(res, d); }, function (x) { json(res, { ok: false, error: x.message }, 409); });
+        });
+        if (req.method === 'POST' && url === '/api/row') return readJson(req, 16384, function (e, p) {
+            if (e) return json(res, { error: e.message }, 400);
+            editRow(p || {}).then(function (d) { json(res, d); }, function (x) { json(res, { ok: false, error: x.message }, 409); });
+        });
+        if (req.method === 'POST' && url === '/api/uninstall') return readJson(req, 4096, function (e, p) {
+            if (e) return json(res, { error: e.message }, 400);
+            if (!SLUG_RE.test((p && p.slug) || '')) return json(res, { ok: false, error: 'No app' }, 400);
+            req.setTimeout(240000);   // removing a package can take a minute or more
+            uninstall(p.slug).then(function (d) { json(res, d); }, function (x) { json(res, { ok: false, error: x.message }, 409); });
         });
         if (req.method === 'POST' && url === '/api/ha/act') return readJson(req, 4096, function (e, p) {
             if (e) return json(res, { error: e.message }, 400);

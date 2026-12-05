@@ -36,6 +36,7 @@ var P = {
   stream: '<rect x="4" y="13" width="16" height="6" rx="2"/><path d="M8.5 9.5a5 5 0 0 1 7 0M6 7a8.5 8.5 0 0 1 12 0"/>',
   audio: '<rect x="2" y="10" width="20" height="5" rx="2.5"/><path d="M6 12.5h.01M10 12.5h.01M14 12.5h.01M18 12.5h.01"/>',
   disc: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   pc: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/>'
 };
 function devIcon(i) {
@@ -63,7 +64,18 @@ var T = {
       hail: 'Hail', fog: 'Fog', lightning: 'Thunderstorm', 'lightning-rainy': 'Thunderstorm', windy: 'Windy', 'windy-variant': 'Windy', exceptional: 'Warning' },
     apps: 'Apps', all: 'All', allApps: 'All apps', visible: function (a, b) { return a + ' of ' + b + ' shown'; }, inputs: 'Inputs', on: 'Devices on HDMI ',
     live: 'Live TV', connected: 'Connected', nothing: 'Nothing connected', inUse: 'In use', home: 'Home', hold: 'Hold OK to adjust',
-    adjust: 'left / right (or CH −/+) to adjust · OK or Back when done', setup: 'Set up in Vetro', cant: 'Cannot open it: ', weather: 'Weather: '
+    adjust: 'left / right (or CH −/+) to adjust · OK or Back when done', setup: 'Set up in Vetro', cant: 'Cannot open it: ', weather: 'Weather: ',
+    open: 'Open', move: 'Move', remove: 'Remove from Home', add: 'Add to Home', uninstall: 'Uninstall',
+    sure: function (n) { return 'Uninstall ' + n + '?'; }, yes: 'Uninstall', cancel: 'Cancel', moving: 'left / right to move · OK to keep it here · Back to cancel',
+    added: function (n) { return n + ' added to Home'; }, removed: function (n) { return n + ' removed from Home'; }, removing: function (n) { return 'Uninstalling ' + n + '…'; },
+    gone: function (n) { return n + ' uninstalled'; }, failed: 'It did not work: ',
+    settings: 'Settings', sHelp: '↑ ↓ choose · ← → change · Back closes',
+    sMore: 'Home Assistant, the place and the entities: on the Home page inside Vetro', sDl: 'Downloading the wallpapers…',
+    S: { set: 'Wallpaper', drift: 'Slow drift', crossfade: 'Fade between times of day', darkening: 'Darkening', wsrc: 'Weather', unit: 'Units',
+      labels: 'Names under icons', inputs: 'Inputs row', connectedOnly: 'Only connected inputs', ha: 'Home cards', idle: 'Dim after' },
+    V: { landscape: 'Landscape', abstract: 'Abstract', own: 'Your pictures', none: 'None', internet: 'Internet', ha: 'Home Assistant', off: 'Off',
+      yes: 'On', no: 'Off', never: 'Never', min: ' min' },
+    allHelp: '<b>Hold OK</b> on an app to <b>add it to Home</b> or <b>uninstall it</b> (when the TV allows it); on Home, to <b>move</b> or <b>remove</b> it · <i></i> already on Home'
   },
   it: {
     days: ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'],
@@ -73,7 +85,18 @@ var T = {
       hail: 'Grandine', fog: 'Nebbia', lightning: 'Temporale', 'lightning-rainy': 'Temporale', windy: 'Vento', 'windy-variant': 'Vento', exceptional: 'Allerta' },
     apps: 'App', all: 'Tutte', allApps: 'Tutte le app', visible: function (a, b) { return a + ' di ' + b + ' visibili'; }, inputs: 'Ingressi', on: 'Dispositivi su HDMI ',
     live: 'TV in diretta', connected: 'Collegato', nothing: 'Niente collegato', inUse: 'In uso', home: 'Casa', hold: 'Tieni premuto OK per regolare',
-    adjust: 'sinistra / destra (o CH −/+) per regolare · OK o Indietro per finire', setup: 'Da configurare in Vetro', cant: 'Non si apre: ', weather: 'Meteo: '
+    adjust: 'sinistra / destra (o CH −/+) per regolare · OK o Indietro per finire', setup: 'Da configurare in Vetro', cant: 'Non si apre: ', weather: 'Meteo: ',
+    open: 'Apri', move: 'Sposta', remove: 'Togli dalla Home', add: 'Aggiungi alla Home', uninstall: 'Disinstalla',
+    sure: function (n) { return 'Disinstallare ' + n + '?'; }, yes: 'Disinstalla', cancel: 'Annulla', moving: 'sinistra / destra per spostare · OK per lasciarla qui · Indietro per annullare',
+    added: function (n) { return n + ' aggiunta alla Home'; }, removed: function (n) { return n + ' tolta dalla Home'; }, removing: function (n) { return 'Disinstallo ' + n + '…'; },
+    gone: function (n) { return n + ' disinstallata'; }, failed: 'Non è riuscito: ',
+    settings: 'Impostazioni', sHelp: '↑ ↓ scegli · ← → cambia · Indietro chiude',
+    sMore: 'Home Assistant, città ed entità: nella pagina Home dentro Vetro', sDl: 'Scarico gli sfondi…',
+    S: { set: 'Sfondo', drift: 'Movimento lento', crossfade: 'Dissolvenza tra le fasce', darkening: 'Oscuramento', wsrc: 'Meteo', unit: 'Unità',
+      labels: 'Nomi sotto le icone', inputs: 'Riga Ingressi', connectedOnly: 'Solo ingressi collegati', ha: 'Card Casa', idle: 'Riposo dopo' },
+    V: { landscape: 'Paesaggio', abstract: 'Astratto', own: 'Le tue foto', none: 'Nessuno', internet: 'Internet', ha: 'Home Assistant', off: 'Spento',
+      yes: 'Sì', no: 'No', never: 'Mai', min: ' min' },
+    allHelp: '<b>Tieni premuto OK</b> su un\'app per <b>aggiungerla alla Home</b> o <b>disinstallarla</b> (se la TV lo permette); sulla Home, per <b>spostarla</b> o <b>toglierla</b> · <i></i> già nella Home'
   }
 };
 var L = T[LANG] || T.en;
@@ -96,14 +119,17 @@ function api(path, body) {
 }
 
 // ---------- scale the 1920x1080 stage to the window ----------
+var SCALE = 1;
 function fit() {
   var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+  SCALE = s;
   $('stage').style.transform = 'scale(' + s + ')';
 }
 window.addEventListener('resize', fit); fit();
 
 // ---------- state ----------
-var S = { state: null, ha: null, rows: [], focus: { row: 0, idx: [0, 0, 0] }, adjusting: false, all: null, allIdx: 0, idle: false, lastKey: Date.now(), slot: null };
+var S = { state: null, ha: null, rows: [], focus: { row: 0, idx: [0, 0, 0] }, adjusting: false, all: null, allIdx: 0, idle: false, lastKey: Date.now(), slot: null,
+  menu: null, moving: null, set: null };
 
 // ---------- clock & date & weather ----------
 function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -169,6 +195,7 @@ function buildRows() {
     var shown = st.apps.length, tot = st.appsTotal;
     html += '<div class="row" data-r="apps"><h2>' + L.apps + '<span>' + (tot > shown ? L.visible(shown, tot) : '') + '</span></h2><div class="strip"><div class="track">' +
       '<div class="tile app" data-all="1"><div class="ic all">' + icon('grid') + '</div><div class="nm">' + L.all + '</div></div>' +
+      '<div class="tile app" data-set="1"><div class="ic all">' + icon('gear', ' stroke-width="1.4"') + '</div><div class="nm">' + L.settings + '</div></div>' +
       st.apps.map(function (a) {
         return '<div class="tile app" data-slug="' + esc(a.slug) + '"><div class="ic"><img src="/api/icon/' + encodeURIComponent(a.slug) + '"></div><div class="nm">' + esc(a.label) + '</div></div>';
       }).join('') +
@@ -220,17 +247,22 @@ function rowEl(r) { return document.querySelector('.row[data-r="' + S.rows[r] + 
 function items(r) { var el = rowEl(r); return el ? el.querySelectorAll('.track > *') : []; }
 function paintFocus() {
   var old = document.querySelectorAll('.focus');
-  for (var i = 0; i < old.length; i++) old[i].classList.remove('focus', 'adjusting');
+  for (var i = 0; i < old.length; i++) old[i].classList.remove('focus', 'adjusting', 'moving');
+  var nb = document.querySelectorAll('.near');
+  for (var q0 = 0; q0 < nb.length; q0++) nb[q0].classList.remove('near');
   if (S.all) return;
   var rws = document.querySelectorAll('#rows .row');
   for (var q = 0; q < rws.length; q++) rws[q].classList.toggle('active', rws[q].getAttribute('data-r') === S.rows[S.focus.row]);
-  var r = S.focus.row, list = items(r);
+  var r = S.focus.row, list = items(r), rn0 = S.rows[r];
   if (!list.length) return;
   var idx = Math.min(S.focus.idx[r] || 0, list.length - 1);
   S.focus.idx[r] = idx;
   var el = list[idx];
   el.classList.add('focus');
   if (S.adjusting) el.classList.add('adjusting');
+  if (S.moving && rn0 === 'apps') el.classList.add('moving');
+  // the Dock's swell: the neighbours grow a little with the focused icon
+  if (rn0 === 'apps') { if (list[idx - 1]) list[idx - 1].classList.add('near'); if (list[idx + 1]) list[idx + 1].classList.add('near'); }
   // keep the focused tile in view: the track slides so the tile sits within the stage's margins
   var track = el.parentNode, x = el.offsetLeft, w = el.offsetWidth, cur = -(parseFloat(track.dataset.x) || 0);
   var left = 112, right = 1920 - 112, shift = cur;
@@ -245,6 +277,7 @@ function paintFocus() {
     var c = S.ha && S.ha.cards && S.ha.cards[idx];
     if (S.adjusting) hint = (c ? c.name + ': ' : '') + L.adjust;
   }
+  if (S.moving) hint = L.moving;
   $('hint').textContent = hint;
   $('hint').className = hint ? 'on' : '';
 }
@@ -259,7 +292,7 @@ function nearest(fromRow, toRow) {
 
 // ---------- actions ----------
 var toastT = null;
-function toast(msg) { $('toast').textContent = msg; $('toast').className = 'on'; clearTimeout(toastT); toastT = setTimeout(function () { $('toast').className = ''; }, 3200); }
+function toast(msg, ms) { $('toast').textContent = msg; $('toast').className = 'on'; clearTimeout(toastT); toastT = setTimeout(function () { $('toast').className = ''; }, ms || 3200); }
 function veil() { $('veil').className = 'on'; setTimeout(function () { $('veil').className = ''; }, 1600); }
 function open(body) {
   veil();
@@ -268,7 +301,7 @@ function open(body) {
 function activate() {
   var r = S.rows[S.focus.row], el = items(S.focus.row)[S.focus.idx[S.focus.row]];
   if (!el) return;
-  if (r === 'apps') { if (el.dataset.all) return openAll(); return open({ slug: el.dataset.slug }); }
+  if (r === 'apps') { if (el.dataset.all) return openAll(); if (el.dataset.set) return openSettings(); return open({ slug: el.dataset.slug }); }
   if (r === 'inputs') return open({ sourceType: parseInt(el.dataset.src, 10) });
   if (r === 'ha') {
     var c = S.ha && S.ha.cards && S.ha.cards[S.focus.idx[S.focus.row]];
@@ -293,28 +326,200 @@ function adjust(dir) {
 }
 
 // ---------- all apps ----------
-function openAll() {
-  api('/api/allapps').then(function (d) {
+function gridHtml() {
+  return '<div id="gt">' + S.all.map(function (a) {
+    return '<div class="tile app' + (a.inHome ? ' home' : '') + '" data-slug="' + esc(a.slug) + '"><div class="ic"><img src="/api/icon/' + encodeURIComponent(a.slug) + '"></div><div class="nm">' + esc(a.label) + '</div></div>';
+  }).join('') + '</div>';
+}
+function loadAll() {
+  return api('/api/allapps').then(function (d) {
+    var was = S.all && S.all[S.allIdx];
     S.all = d.apps || [];
-    S.allIdx = 0;
+    if (was) { for (var i = 0; i < S.all.length; i++) if (S.all[i].slug === was.slug) { S.allIdx = i; break; } }
+    S.allIdx = Math.min(S.allIdx, Math.max(0, S.all.length - 1));
     $('allt').textContent = L.allApps;
     $('allc').textContent = S.all.length;
-    $('grid').innerHTML = '<div id="gt">' + S.all.map(function (a) {
-      return '<div class="tile app" data-slug="' + esc(a.slug) + '"><div class="ic"><img src="/api/icon/' + encodeURIComponent(a.slug) + '"></div><div class="nm">' + esc(a.label) + '</div></div>';
-    }).join('') + '</div>';
+    $('grid').innerHTML = gridHtml();
     afterRender($('grid'));
+    paintAll();
+  });
+}
+function openAll() {
+  S.allIdx = 0;
+  S.all = [];
+  $('allhelp').innerHTML = L.allHelp;
+  loadAll().then(function () {
     $('all').className = 'on';
     document.body.classList.add('allon');
     paintAll();
-  }).catch(function (e) { toast(e.message); });
+  }).catch(function (e) { S.all = null; toast(e.message); });
 }
-function closeAll() { S.all = null; $('all').className = ''; document.body.classList.remove('allon'); paintFocus(); }
-var COLS = 8;
+function closeAll() { closeMenu(); S.all = null; $('all').className = ''; document.body.classList.remove('allon'); paintFocus(); }
+var COLS = 10;
 function paintAll() {
   var list = $('grid').querySelectorAll('.app');
-  for (var i = 0; i < list.length; i++) list[i].classList.toggle('focus', i === S.allIdx);
-  var rowN = Math.floor(S.allIdx / COLS), topRow = Math.max(0, rowN - 3);
-  $('gt').style.transform = 'translateY(' + (-topRow * 196) + 'px)';
+  for (var i = 0; i < list.length; i++) {
+    list[i].classList.toggle('focus', i === S.allIdx);
+    // the Dock's swell, along the line of the focused icon
+    list[i].classList.toggle('near', Math.abs(i - S.allIdx) === 1 && Math.floor(i / COLS) === Math.floor(S.allIdx / COLS));
+  }
+  var el = list[S.allIdx], gt = $('gt');
+  if (!el || !gt) return;
+  // keep the focused tile, outline included, inside the grid's window
+  var view = $('grid').clientHeight, pad = 48, top = el.offsetTop, h = el.offsetHeight, y = parseFloat(gt.dataset.y) || 0;
+  if (top - y < pad) y = top - pad;
+  if (top + h - y > view - pad) y = top + h - view + pad;
+  y = Math.max(0, y);
+  gt.dataset.y = y;
+  gt.style.transform = 'translateY(' + (-y) + 'px)';
+}
+
+// ---------- the hold-OK menu ----------
+function homeApp() {
+  var el = items(S.focus.row)[S.focus.idx[S.focus.row]];
+  if (!el || !el.dataset.slug) return null;
+  for (var i = 0; i < S.state.apps.length; i++) if (S.state.apps[i].slug === el.dataset.slug) return { app: S.state.apps[i], el: el };
+  return null;
+}
+function openMenu(where) {
+  var t, opts = [];
+  if (where === 'home') {
+    t = homeApp();
+    if (!t) return;
+    opts = [{ id: 'move', label: L.move }, { id: 'hide', label: L.remove }];
+  } else {
+    var a = S.all && S.all[S.allIdx];
+    if (!a) return;
+    t = { app: a, el: $('grid').querySelectorAll('.app')[S.allIdx] };
+    opts = [{ id: 'open', label: L.open }, a.inHome ? { id: 'hide', label: L.remove } : { id: 'add', label: L.add }];
+    if (a.removable) opts.push({ id: 'uninstall', label: L.uninstall, warn: true });
+  }
+  S.menu = { where: where, app: t.app, el: t.el, opts: opts, idx: 0, title: t.app.label };
+  paintMenu();
+}
+function paintMenu() {
+  var m = S.menu, box = $('menu');
+  if (!m) { box.className = ''; return; }
+  box.innerHTML = '<h3>' + esc(m.title) + '</h3>' + m.opts.map(function (o, i) {
+    return '<div class="mi' + (i === m.idx ? ' focus' : '') + (o.warn ? ' warn' : '') + '">' + esc(o.label) + '</div>';
+  }).join('');
+  // beside the tile: under it when there is room, otherwise above it
+  var r = m.el.getBoundingClientRect(), st = $('stage').getBoundingClientRect();
+  var x = (r.left - st.left) / SCALE, y = (r.bottom - st.top) / SCALE + 10, top = (r.top - st.top) / SCALE;
+  box.className = 'on';
+  var w = box.offsetWidth, h = box.offsetHeight;
+  if (y + h > 1060) y = top - h - 10;
+  box.style.left = Math.max(40, Math.min(1880 - w, x)) + 'px';
+  box.style.top = Math.max(40, y) + 'px';
+}
+function closeMenu() { S.menu = null; paintMenu(); }
+function rowChange(body) { return api('/api/row', body).then(function () { return loadState(); }); }
+function choose() {
+  var m = S.menu, o = m && m.opts[m.idx], a = m && m.app;
+  if (!o) return;
+  if (o.id === 'cancel') return closeMenu();
+  if (o.id === 'yes') {
+    closeMenu();
+    toast(L.removing(a.label), 180000);
+    return api('/api/uninstall', { slug: a.slug }).then(function () { toast(L.gone(a.label)); return Promise.all([loadState(), S.all ? loadAll() : null]); })
+      .catch(function (e) { toast(L.failed + e.message); });
+  }
+  if (o.id === 'uninstall') {   // ask once more: there is no undo
+    S.menu = { where: m.where, app: a, el: m.el, opts: [{ id: 'cancel', label: L.cancel }, { id: 'yes', label: L.yes, warn: true }], idx: 0, title: L.sure(a.label) };
+    return paintMenu();
+  }
+  closeMenu();
+  if (o.id === 'open') { closeAll(); return open({ slug: a.slug }); }
+  if (o.id === 'move') { S.moving = { slug: a.slug, before: S.state.apps.slice() }; return paintFocus(); }
+  if (o.id === 'add') return rowChange({ op: 'add', slug: a.slug }).then(function () { toast(L.added(a.label)); return loadAll(); }).catch(function (e) { toast(L.failed + e.message); });
+  if (o.id === 'hide') return rowChange({ op: 'hide', slug: a.slug }).then(function () { toast(L.removed(a.label)); if (S.all) return loadAll(); }).catch(function (e) { toast(L.failed + e.message); });
+}
+// moving an app along the row: the list changes at once, the order is kept on OK
+function moveBy(dir) {
+  var apps = S.state.apps, i = -1;
+  for (var k = 0; k < apps.length; k++) if (apps[k].slug === S.moving.slug) i = k;
+  var j = i + dir;
+  if (i < 0 || j < 0 || j >= apps.length) return;
+  var t = apps[i]; apps[i] = apps[j]; apps[j] = t;
+  S.focus.idx[S.focus.row] = j + 2;   // the All and Settings tiles come first
+  buildRows();
+}
+function endMove(keep) {
+  var mv = S.moving;
+  S.moving = null;
+  if (!keep) { S.state.apps = mv.before; buildRows(); return; }
+  paintFocus();
+  var now = S.state.apps.map(function (a) { return a.slug; }), was = mv.before.map(function (a) { return a.slug; });
+  if (now.join('\n') === was.join('\n')) return;
+  api('/api/row', { op: 'order', slugs: now }).catch(function (e) { toast(L.failed + e.message); S.state.apps = mv.before; buildRows(); });
+}
+
+// ---------- quick settings ----------
+var IDLE = [0, 1, 2, 5, 10, 15, 30, 60];
+function settingRows() {
+  var c = S.set.cfg, w = c.wallpaper, rows = [
+    { k: 'set', opts: c.sets, val: w.set },
+    { k: 'drift', bool: true, val: w.drift },
+    { k: 'crossfade', bool: true, val: w.crossfade },
+    { k: 'darkening', opts: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100], val: c.darkening, fmt: function (v) { return v + '%'; } },
+    { k: 'wsrc', opts: c.weatherSources, val: c.weather.source }
+  ];
+  if (c.weather.source !== 'off') rows.push({ k: 'unit', opts: ['c', 'f'], val: c.weather.unit, fmt: function (v) { return v === 'f' ? '°F' : '°C'; } });
+  rows.push({ k: 'labels', bool: true, val: c.labels });
+  rows.push({ k: 'inputs', bool: true, val: c.rows.inputs });
+  if (c.rows.inputs) rows.push({ k: 'connectedOnly', bool: true, val: c.inputs.connectedOnly });
+  if (c.hasCards) rows.push({ k: 'ha', bool: true, val: c.rows.ha });
+  rows.push({ k: 'idle', opts: IDLE, val: c.idleMinutes, fmt: function (v) { return v ? v + L.V.min : L.V.never; } });
+  return rows;
+}
+function showVal(r) { return r.bool ? (r.val ? L.V.yes : L.V.no) : r.fmt ? r.fmt(r.val) : (L.V[r.val] || r.val); }
+function openSettings() {
+  api('/api/settings').then(function (d) { S.set = { cfg: d, idx: 0, busy: '' }; paintSettings(); $('sets').className = 'on'; })
+    .catch(function (e) { toast(L.failed + e.message); });
+}
+function closeSettings() { S.set = null; $('sets').className = ''; paintFocus(); }
+function paintSettings() {
+  var rows = settingRows();
+  S.set.idx = Math.min(S.set.idx, rows.length - 1);
+  $('sets').innerHTML = '<h1>' + L.settings + '</h1><div class="sl">' + rows.map(function (r, i) {
+    var opts = r.bool ? [true, false] : r.opts, n = opts.indexOf(r.val);
+    return '<div class="si' + (i === S.set.idx ? ' focus' : '') + '"><span class="sk">' + L.S[r.k] + '</span><span class="sv">' +
+      (n > 0 || r.bool ? '<b>‹</b>' : '<b class="no">‹</b>') + '<em>' + esc(showVal(r)) + '</em>' + (n < opts.length - 1 || r.bool ? '<b>›</b>' : '<b class="no">›</b>') + '</span></div>';
+  }).join('') + '</div><p class="sh">' + (S.set.busy || L.sHelp) + '</p><p class="sm">' + L.sMore + '</p>';
+}
+var setTimer = null, setPatch = {};
+function changeSetting(dir) {
+  var rows = settingRows(), r = rows[S.set.idx], c = S.set.cfg, v;
+  if (!r) return;
+  if (r.bool) v = !r.val;
+  else {
+    var i = r.opts.indexOf(r.val), j = i + dir;
+    if (r.k === 'set' || r.k === 'wsrc' || r.k === 'unit') j = (j + r.opts.length) % r.opts.length;   // short lists go round
+    if (j < 0 || j >= r.opts.length) return;
+    v = r.opts[j];
+  }
+  // the change shows at once on the panel and, where it can, on the Home behind it
+  var P = setPatch;
+  if (r.k === 'set') { c.wallpaper.set = v; P.wallpaper = P.wallpaper || {}; P.wallpaper.set = v; }
+  else if (r.k === 'drift' || r.k === 'crossfade') { c.wallpaper[r.k] = v; P.wallpaper = P.wallpaper || {}; P.wallpaper[r.k] = v; }
+  else if (r.k === 'darkening') { c.darkening = v; P.darkening = v; $('shade').style.opacity = v / 100; }
+  else if (r.k === 'wsrc' || r.k === 'unit') { c.weather[r.k === 'wsrc' ? 'source' : 'unit'] = v; P.weather = P.weather || {}; P.weather[r.k === 'wsrc' ? 'source' : 'unit'] = v; }
+  else if (r.k === 'labels') { c.labels = v; P.labels = v; document.body.classList.toggle('nolabels', !v); }
+  else if (r.k === 'inputs' || r.k === 'ha') { c.rows[r.k] = v; P.rows = P.rows || {}; P.rows[r.k] = v; }
+  else if (r.k === 'connectedOnly') { c.inputs.connectedOnly = v; P.inputs = { connectedOnly: v }; }
+  else if (r.k === 'idle') { c.idleMinutes = v; P.idleMinutes = v; }
+  if (P.wallpaper && P.wallpaper.set) S.set.busy = L.sDl;
+  paintSettings();
+  clearTimeout(setTimer);
+  setTimer = setTimeout(saveSettings, 500);
+}
+function saveSettings() {
+  var p = setPatch; setPatch = {};
+  api('/api/settings', p).then(function (d) {
+    if (S.set) { S.set.cfg = d; S.set.busy = ''; paintSettings(); }
+    S.slot = null;   // the wallpaper is read again
+    return loadState().then(loadHa);
+  }).catch(function (e) { if (S.set) { S.set.busy = L.failed + e.message; paintSettings(); } });
 }
 
 // ---------- keys ----------
@@ -325,47 +530,77 @@ function setIdle(on) {
   document.body.classList.toggle('idle', on);
   $('shade').style.opacity = on ? 1 : (S.state ? S.state.darkening / 100 : 1);
 }
+function isBack(k) { return k === K.BACK || k === K.ESC || k === K.BS; }
+// OK is read on release: a short press opens, a long one (650 ms) does what the place offers
+function okPress(e, onLong) {
+  e.preventDefault();
+  if (e.repeat || okDown) return;
+  okDown = Date.now(); okLong = false;
+  if (onLong) okTimer = setTimeout(function () { okLong = true; onLong(); }, 650);
+}
 document.addEventListener('keydown', function (e) {
   var k = e.keyCode;
   S.lastKey = Date.now();
   if (S.idle) { setIdle(false); e.preventDefault(); return; }
+  if (S.set) {
+    e.preventDefault();
+    var nr = settingRows().length;
+    if (k === K.UP) S.set.idx = Math.max(0, S.set.idx - 1);
+    else if (k === K.DOWN) S.set.idx = Math.min(nr - 1, S.set.idx + 1);
+    else if (k === K.RIGHT) return changeSetting(1);
+    else if (k === K.LEFT) return changeSetting(-1);
+    else if (k === K.OK) { if (!e.repeat && !okDown) changeSetting(1); return; }
+    else if (isBack(k)) return closeSettings();
+    paintSettings(); return;
+  }
+  if (S.menu) {
+    e.preventDefault();
+    if (k === K.UP) S.menu.idx = Math.max(0, S.menu.idx - 1);
+    else if (k === K.DOWN) S.menu.idx = Math.min(S.menu.opts.length - 1, S.menu.idx + 1);
+    else if (k === K.OK) { if (!e.repeat && !okDown) choose(); return; }
+    else if (isBack(k)) return closeMenu();
+    paintMenu(); return;
+  }
+  if (S.moving) {
+    e.preventDefault();
+    if (k === K.RIGHT) moveBy(1);
+    else if (k === K.LEFT) moveBy(-1);
+    else if (k === K.OK) { if (!e.repeat && !okDown) endMove(true); }
+    else if (isBack(k)) endMove(false);
+    return;
+  }
   if (S.all) {
     var n = S.all.length;
     if (k === K.RIGHT) S.allIdx = Math.min(n - 1, S.allIdx + 1);
     else if (k === K.LEFT) S.allIdx = Math.max(0, S.allIdx - 1);
     else if (k === K.DOWN) S.allIdx = Math.min(n - 1, S.allIdx + COLS);
     else if (k === K.UP) { if (S.allIdx < COLS) return closeAll(); S.allIdx -= COLS; }
-    else if (k === K.OK) { var a = S.all[S.allIdx]; closeAll(); if (a) open({ slug: a.slug }); return; }
-    else if (k === K.BACK || k === K.ESC || k === K.BS) return closeAll();
+    else if (k === K.OK) return okPress(e, function () { openMenu('all'); });
+    else if (isBack(k)) return closeAll();
     else return;
     e.preventDefault(); paintAll(); return;
   }
   if (S.adjusting) {
     if (k === K.RIGHT || k === K.UP || k === K.CHUP) adjust(1);
     else if (k === K.LEFT || k === K.DOWN || k === K.CHDN) adjust(-1);
-    else if (k === K.OK || k === K.BACK || k === K.ESC || k === K.BS) { if (k === K.OK) okLong = true; S.adjusting = false; paintFocus(); }
+    else if (k === K.OK || isBack(k)) { if (k === K.OK) okLong = true; S.adjusting = false; paintFocus(); }
     e.preventDefault(); return;
   }
   var r = S.focus.row, n2 = items(r).length;
   if (k === K.OK) {
-    e.preventDefault();
-    if (e.repeat || okDown) return;
-    okDown = Date.now(); okLong = false;
-    if (S.rows[r] === 'ha') {
-      okTimer = setTimeout(function () {
-        var c = S.ha && S.ha.cards && S.ha.cards[S.focus.idx[S.focus.row]];
-        okLong = true;                       // a long press never switches: it adjusts, or does nothing
-        if (c && c.adjustable) { S.adjusting = true; paintFocus(); }
-      }, 650);
-    }
-    return;
+    if (S.rows[r] === 'ha') return okPress(e, function () {
+      var c = S.ha && S.ha.cards && S.ha.cards[S.focus.idx[S.focus.row]];
+      if (c && c.adjustable) { S.adjusting = true; paintFocus(); }   // a long press never switches: it adjusts, or does nothing
+    });
+    if (S.rows[r] === 'apps') return okPress(e, function () { openMenu('home'); });
+    return okPress(e, null);
   }
   if ((k === K.CHUP || k === K.CHDN) && S.rows[r] === 'ha') { adjust(k === K.CHUP ? 1 : -1); e.preventDefault(); return; }
   if (k === K.RIGHT) S.focus.idx[r] = Math.min(n2 - 1, (S.focus.idx[r] || 0) + 1);
   else if (k === K.LEFT) S.focus.idx[r] = Math.max(0, (S.focus.idx[r] || 0) - 1);
   else if (k === K.DOWN && r < S.rows.length - 1) { S.focus.idx[r + 1] = nearest(r, r + 1); S.focus.row = r + 1; }
   else if (k === K.UP && r > 0) { S.focus.idx[r - 1] = nearest(r, r - 1); S.focus.row = r - 1; }
-  else if (k === K.BACK || k === K.ESC) { e.preventDefault(); return; }   // Home stays: Back has nowhere to go
+  else if (isBack(k)) { e.preventDefault(); return; }   // Home stays: Back has nowhere to go
   else return;
   e.preventDefault();
   paintFocus();
@@ -375,6 +610,8 @@ document.addEventListener('keyup', function (e) {
   clearTimeout(okTimer);
   okDown = 0;
   if (okLong) { okLong = false; return; }
+  if (S.menu || S.moving || S.set) return;
+  if (S.all) { var a = S.all[S.allIdx]; closeAll(); if (a) open({ slug: a.slug }); return; }
   activate();
 });
 
@@ -382,12 +619,13 @@ document.addEventListener('keyup', function (e) {
 function loadState() {
   return api('/api/state').then(function (d) {
     if (S.state && d.build && S.state.build && d.build !== S.state.build) { location.reload(); return; }
-    var first = !S.state;
+    var first = !S.state, st0 = S.state;
     var sig = JSON.stringify([d.apps, d.inputs, d.currentSource, d.rows, d.labels, d.haCards]);
+    if (S.moving && st0) d.apps = st0.apps;   // the row being arranged stays as the user has it
     S.state = d;
     document.body.classList.toggle('nolabels', !d.labels);
     if (!S.idle) $('shade').style.opacity = d.darkening / 100;
-    if (first || sig !== S.sig) { S.sig = sig; buildRows(); }
+    if ((first || sig !== S.sig) && !S.moving && !(S.menu && S.menu.where === 'home')) { S.sig = sig; buildRows(); }
     tick();
   }).catch(function () { /* the server may be starting; the next round tries again */ });
 }

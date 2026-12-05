@@ -42,8 +42,8 @@ body.idle #shade{opacity:1!important}
 /* the rows, centred in the space under the top */
 #rows{position:absolute;left:0;right:0;top:296px;bottom:40px;display:flex;flex-direction:column}
 #rows:before,#rows:after{content:"";flex:1 1 0}
-.row{flex:none;margin-bottom:22px}
-.row h2{padding:0 112px;font-size:25px;font-weight:400;color:#a39d93;margin-bottom:10px;white-space:nowrap}
+.row{flex:none;margin-bottom:44px}
+.row h2{padding:0 112px;font-size:25px;font-weight:400;color:#a39d93;margin-bottom:18px;white-space:nowrap}
 .row.active h2{color:#ece7df}
 .row h2 span{color:#6b665e;margin-left:14px}
 .row.active h2 span{color:#a39d93}
@@ -106,11 +106,81 @@ body.nolabels .app .nm{display:none}
 body.allon #ui{visibility:hidden}
 #all h1{font-family:'Outfit',sans-serif;font-size:56px;font-weight:300;letter-spacing:-.6px;margin-bottom:30px}
 #all h1 span{color:#a39d93;font-family:'Manrope',sans-serif;font-size:25px;margin-left:16px;letter-spacing:0}
-#grid{height:880px;overflow:hidden}
+#grid{height:800px;overflow:hidden;margin:0 -12px;padding:0 12px}
 #grid .app{width:196px;opacity:.8}
 #grid .app.focus{opacity:1}
-#gt{display:flex;flex-wrap:wrap;gap:6px 10px;transition:transform .3s}
+#gt{display:flex;flex-wrap:wrap;gap:6px 10px;padding:10px 0;transition:transform .3s}
 #all h1 b{font-weight:300}
 #credit{position:absolute;right:112px;bottom:12px;font-size:16px;font-weight:300;opacity:.45}
 body.idle #credit{opacity:0}
 #grid .app{margin-right:0}
+
+/* All apps: the line that says what holding OK does; a small dot marks the apps already on Home */
+#allhelp{position:absolute;left:112px;right:112px;bottom:46px;font-size:23px;color:#a39d93}
+#allhelp b{color:#ece7df;font-weight:600}
+#grid .app.home .ic{position:relative}
+#grid .app.home .nm:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#e9ad55;margin-right:8px;vertical-align:3px}
+/* the hold-OK menu */
+#menu{position:absolute;display:none;min-width:320px;max-width:560px;background:rgba(20,19,16,.96);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:12px;box-shadow:0 18px 50px rgba(0,0,0,.6);z-index:5}
+#menu.on{display:block}
+#menu h3{font-family:'Outfit',sans-serif;font-weight:400;font-size:26px;color:#a39d93;padding:6px 14px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#menu .mi{font-size:25px;font-weight:600;padding:12px 14px;border-radius:8px;outline:2px solid transparent}
+#menu .mi.focus{background:rgba(255,255,255,.1);outline-color:#ece7df}
+#menu .mi.warn{color:#f08a6b}
+/* moving an app: amber outline and arrows either side */
+.tile.moving{outline-color:#e9ad55!important}
+.tile.moving:before,.tile.moving:after{position:absolute;top:50%;margin-top:-20px;font-size:30px;line-height:40px;color:#e9ad55}
+.tile.moving:before{content:"‹";left:-18px}
+.tile.moving:after{content:"›";right:-18px}
+#toast{z-index:6}
+body.allon #toast{bottom:110px}
+#allhelp i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#e9ad55;margin:0 6px 0 4px;vertical-align:3px}
+
+/* ---------- glass: frosted panes over the wallpaper ---------- */
+.glass,.tile.focus,.card,.dev,#menu,#toast,#all{-webkit-backdrop-filter:blur(26px) saturate(150%);backdrop-filter:blur(26px) saturate(150%)}
+.card,.dev{background:linear-gradient(160deg,rgba(40,38,35,.62),rgba(12,11,10,.7) 60%);border-radius:14px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 1px rgba(255,255,255,.07)}
+.dev{margin-right:12px}
+.tile.focus{background:linear-gradient(160deg,rgba(70,67,62,.78),rgba(24,23,20,.82) 65%);outline-color:rgba(255,255,255,.85);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 14px 34px rgba(0,0,0,.35);border-radius:14px}
+.card.focus{background:linear-gradient(160deg,rgba(78,75,69,.8),rgba(28,27,24,.85) 65%)}
+#menu{background:linear-gradient(160deg,rgba(52,50,46,.85),rgba(16,15,13,.92));border-color:rgba(255,255,255,.18);border-radius:16px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 24px 60px rgba(0,0,0,.55)}
+#menu .mi.focus{background:rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+#toast{background:linear-gradient(160deg,rgba(52,50,46,.85),rgba(16,15,13,.92));border-radius:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 12px 30px rgba(0,0,0,.4)}
+#all{background:rgba(8,8,8,.72);-webkit-backdrop-filter:blur(48px) saturate(140%);backdrop-filter:blur(40px) saturate(140%)}
+
+/* ---------- quick settings: a glass pane on the right ---------- */
+#sets{position:absolute;top:40px;right:40px;bottom:40px;width:720px;display:none;padding:44px 48px;border-radius:24px;z-index:4;
+  background:linear-gradient(160deg,rgba(52,50,46,.82),rgba(14,13,11,.9));border:1px solid rgba(255,255,255,.16);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 30px 80px rgba(0,0,0,.5);
+  -webkit-backdrop-filter:blur(48px) saturate(140%);backdrop-filter:blur(48px) saturate(140%)}
+#sets.on{display:block}
+#sets h1{font-family:'Outfit',sans-serif;font-weight:300;font-size:52px;letter-spacing:-.5px;margin-bottom:20px}
+#sets .si{display:flex;align-items:center;justify-content:space-between;padding:0 20px;height:62px;border-radius:12px;font-size:25px;outline:2px solid transparent}
+#sets .si .sk{color:#a39d93}
+#sets .si.focus{background:rgba(255,255,255,.14);outline-color:rgba(255,255,255,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+#sets .si.focus .sk{color:#ece7df}
+#sets .sv{display:flex;align-items:center;font-weight:600}
+#sets .sv em{font-style:normal;min-width:190px;text-align:center}
+#sets .sv b{font-weight:400;font-size:30px;color:#a39d93;opacity:0;width:22px;text-align:center}
+#sets .si.focus .sv b{opacity:1}
+#sets .si.focus .sv b.no{opacity:.2}
+#sets .sh{position:absolute;left:48px;right:48px;bottom:84px;font-size:20px;color:#a39d93}
+#sets .sm{position:absolute;left:48px;right:48px;bottom:40px;font-size:18px;color:#6b665e}
+
+/* ---------- app icons, on the Home's row and in All apps: smaller, and they swell like a Dock ---------- */
+.row[data-r=apps] .app{width:136px;padding:12px 6px 10px;margin-right:4px}
+.row[data-r=apps] h2{margin-bottom:46px}
+#grid .app{width:156px;padding:14px 6px 10px;opacity:.85}
+#gt{gap:44px 10px;padding:52px 0 12px}
+.row[data-r=apps] .app .ic,#grid .app .ic{width:84px;height:84px;border-radius:20px;transform-origin:50% 100%;transition:transform .24s cubic-bezier(.2,.8,.25,1),box-shadow .24s}
+.row[data-r=apps] .app .ic img,#grid .app .ic img{width:84px;height:84px}
+.row[data-r=apps] .app .ic svg,#grid .app .ic svg{width:42px;height:42px}
+.row[data-r=apps] .app .nm,#grid .app .nm{font-size:18px;margin-top:10px}
+.row[data-r=apps] .app.focus,#grid .app.focus{background:none;outline-color:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.row[data-r=apps] .app.focus .ic,#grid .app.focus .ic{transform:scale(1.5);box-shadow:0 12px 26px rgba(0,0,0,.5),0 0 0 2px rgba(255,255,255,.55)}
+.row[data-r=apps] .app.near .ic,#grid .app.near .ic{transform:scale(1.16)}
+.row[data-r=apps] .app.moving .ic{box-shadow:0 12px 26px rgba(0,0,0,.5),0 0 0 3px #e9ad55}
+.row[data-r=apps] .app.moving{outline-color:transparent!important}
+body.nolabels .row[data-r=apps] .app{width:108px}
