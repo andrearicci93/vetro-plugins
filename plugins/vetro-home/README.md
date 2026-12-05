@@ -48,7 +48,8 @@ Settings in `ctx.config`. Wallpapers in `/opt/usr/home/owner/share/vetro-home/wa
 
 Arrows move, OK opens an app or switches input. On a Home Assistant card OK switches it; holding OK adjusts it
 (left/right or CH −/+). Holding OK on an app opens a menu: move or remove on the Home row; open, add to Home or
-uninstall in All apps. The gear tile opens the quick settings. Back does nothing on the Home.
+uninstall in All apps. The All apps and gear tiles move like the apps; the gear tile (quick settings), the TV tile (live TV,
+which the settings can turn off) and Samsung's own Home can leave the Home and always stay in All apps, to come back from there; the All apps tile always stays. Back does nothing on the Home.
 
 Tested on a Samsung TV with Tizen 9.0 and Vetro 0.7.3. Written with the help of an AI coding assistant (Claude);
 the author reviewed it and tested it on that TV.

@@ -48,6 +48,8 @@ var DEFAULTS = {
     rows: { apps: true, inputs: true, ha: false },
     inputs: { connectedOnly: true, hideTv: false },
     labels: true,
+    // a TV tile in the app row that opens live TV, there even when the inputs row is shown
+    liveTile: true,
     hidden: [],
     // the Home row as arranged on the TV: its order, and apps added to it from All apps
     order: [],
@@ -131,6 +133,7 @@ function cleanConfig(p, old) {
     if (p.rows) ['apps', 'inputs', 'ha'].forEach(function (k) { if (typeof p.rows[k] === 'boolean') c.rows[k] = p.rows[k]; });
     if (p.inputs) ['connectedOnly', 'hideTv'].forEach(function (k) { if (typeof p.inputs[k] === 'boolean') c.inputs[k] = p.inputs[k]; });
     if (typeof p.labels === 'boolean') c.labels = p.labels;
+    if (typeof p.liveTile === 'boolean') c.liveTile = p.liveTile;
     if (Array.isArray(p.hidden)) c.hidden = p.hidden.filter(function (s) { return SLUG_RE.test(s); }).slice(0, 100);
     if (Array.isArray(p.order)) c.order = p.order.filter(function (s, i, a) { return SLUG_RE.test(s) && a.indexOf(s) === i; }).slice(0, 200);
     if (Array.isArray(p.added)) c.added = p.added.filter(function (s, i, a) { return SLUG_RE.test(s) && a.indexOf(s) === i; }).slice(0, 100);
@@ -231,7 +234,25 @@ module.exports = function (ctx) {
 
     // Vetro's launcher writes Samsung's Home row (in the user's order) to a list; that is the row shown here. Inputs and the
     // launcher's own pills (key:, panel:) are left out: inputs have their own row. Without the list, the installed apps.
-    function appRow() { return baseRow().then(arrange); }
+    function appRow() { return baseRow().then(arrange).then(lockTag); }
+    // The Home row as the TV shows it: the All apps and Settings tiles are entries of the row too, first unless moved.
+    var ALL_SLUG = 'vh-all', SET_SLUG = 'vh-settings', LIVE_SLUG = 'vh-live';
+    function specials() {
+        return [{ slug: ALL_SLUG, label: 'All apps', special: 'all' }, { slug: SET_SLUG, label: 'Settings', special: 'settings' }]
+            .concat(cfg.liveTile ? [{ slug: LIVE_SLUG, label: 'TV', special: 'live' }] : []);
+    }
+    function homeRow() {
+        return baseRow().then(function (r) {
+            r.apps = specials().concat(r.apps);
+            return r;
+        }).then(arrange).then(lockTag);
+    }
+    // The All apps tile never leaves the row: it can only move.
+    function isLocked(a) { return a.slug === ALL_SLUG; }
+    // Samsung's own Home (the way back to the stock screen) is in the TV's Home row but not in its app list.
+    function isStockHome(a) { return a.appId === 'com.samsung.tv.csfs'; }
+    function lockTag(r) { r.apps.forEach(function (a) { if (isLocked(a)) a.locked = true; }); return r; }
+    function shownIn(hidden) { return function (a) { return a.locked || hidden.indexOf(a.slug) < 0; }; }
     // The apps added from All apps join the row; then the order chosen on the TV, with apps it has not seen yet at the end.
     function arrange(r) {
         var list = r.apps.slice(), have = list.map(function (a) { return a.slug; });
@@ -283,11 +304,15 @@ module.exports = function (ctx) {
         return !inv.filter(function (x) { return x && x.packageId === a.packageId; }).some(bad);
     }
     function allAppsForPage() {
-        return Promise.all([allApps(), appRow(), rawInventory().catch(function () { return null; })]).then(function (r) {
-            var hidden = cfg.hidden || [], home = r[1].apps.filter(function (a) { return hidden.indexOf(a.slug) < 0; }).map(function (a) { return a.slug; });
-            return r[0].map(function (a) {
-                return { slug: a.slug, label: a.label, inHome: home.indexOf(a.slug) >= 0, removable: !!(r[2] && a.appId && removable(r[2], a.appId)) };
-            });
+        return Promise.all([allApps(), homeRow(), rawInventory().catch(function () { return null; })]).then(function (r) {
+            var home = r[1].apps.filter(shownIn(cfg.hidden || [])).map(function (a) { return a.slug; });
+            // Settings, the TV tile and Samsung's own Home sit in the grid too, so each can come back once taken off the Home
+            var have = r[0].map(function (a) { return a.slug; });
+            var extra = r[1].apps.filter(function (a) { return isStockHome(a) && have.indexOf(a.slug) < 0; });
+            var own = specials().filter(function (a) { return a.slug !== ALL_SLUG; }).map(function (a) { return { slug: a.slug, label: a.label, special: a.special, inHome: home.indexOf(a.slug) >= 0, removable: false }; });
+            return own.concat(extra.concat(r[0]).map(function (a) {
+                return { slug: a.slug, label: a.label, inHome: home.indexOf(a.slug) >= 0, locked: isLocked(a) || undefined, removable: !!(r[2] && a.appId && removable(r[2], a.appId)) };
+            }));
         });
     }
     function keepOnly(list, slug) { return (list || []).filter(function (s) { return s !== slug; }); }
@@ -296,7 +321,7 @@ module.exports = function (ctx) {
         var c = clone(cfg), slug = p && p.slug;
         if (p.op === 'order') {
             if (!Array.isArray(p.slugs)) return Promise.reject(new Error('No order'));
-            return appRow().then(function (r) {
+            return homeRow().then(function (r) {
                 var known = r.apps.map(function (a) { return a.slug; });
                 var shown = p.slugs.filter(function (s) { return known.indexOf(s) >= 0; });
                 // the hidden ones keep their place after the shown ones
@@ -307,9 +332,17 @@ module.exports = function (ctx) {
         }
         if (!SLUG_RE.test(slug || '')) return Promise.reject(new Error('No app'));
         if (p.op === 'hide') {
-            if ((c.added || []).indexOf(slug) >= 0) c.added = keepOnly(c.added, slug);
-            else if (c.hidden.indexOf(slug) < 0) c.hidden.push(slug);
-            save(cleanConfig({ hidden: c.hidden, added: c.added }, cfg));
+            return homeRow().then(function (r) {
+                var a = r.apps.filter(function (x) { return x.slug === slug; })[0];
+                if (a && a.locked) throw new Error('This one stays on the Home');
+                if ((c.added || []).indexOf(slug) >= 0) c.added = keepOnly(c.added, slug);
+                else if (c.hidden.indexOf(slug) < 0) c.hidden.push(slug);
+                save(cleanConfig({ hidden: c.hidden, added: c.added }, cfg));
+                return { ok: true };
+            });
+        }
+        if (p.op === 'add' && (slug === SET_SLUG || slug === LIVE_SLUG)) {
+            save(cleanConfig({ hidden: keepOnly(c.hidden, slug) }, cfg));
             return Promise.resolve({ ok: true });
         }
         if (p.op === 'add') {
@@ -351,7 +384,7 @@ module.exports = function (ctx) {
             darkening: cfg.darkening, idleMinutes: cfg.idleMinutes, labels: cfg.labels,
             weather: { source: cfg.weather.source, unit: cfg.weather.unit },
             weatherSources: ['internet'].concat(cfg.weather.entity && cfg.ha.token ? ['ha'] : []).concat(['off']),
-            rows: { inputs: cfg.rows.inputs, ha: cfg.rows.ha }, hasCards: cfg.cards.length > 0 && !!cfg.ha.token,
+            rows: { inputs: cfg.rows.inputs, ha: cfg.rows.ha }, hasCards: cfg.cards.length > 0 && !!cfg.ha.token, liveTile: cfg.liveTile,
             inputs: { connectedOnly: cfg.inputs.connectedOnly }
         };
     }
@@ -361,6 +394,7 @@ module.exports = function (ctx) {
         if (p.darkening !== undefined) q.darkening = p.darkening;
         if (p.idleMinutes !== undefined) q.idleMinutes = p.idleMinutes;
         if (typeof p.labels === 'boolean') q.labels = p.labels;
+        if (typeof p.liveTile === 'boolean') q.liveTile = p.liveTile;
         if (p.weather) q.weather = { source: p.weather.source, unit: p.weather.unit };
         if (p.rows) q.rows = { inputs: p.rows.inputs, ha: p.rows.ha };      // the apps row stays: these settings live on it
         if (p.inputs) q.inputs = { connectedOnly: p.inputs.connectedOnly };
@@ -429,6 +463,13 @@ module.exports = function (ctx) {
             });
         }).then(showViewer).then(function () { return { ok: true }; });
     }
+    // The TV tile: the live TV input as Vetro lists it (the aerial, sourceType 0 when Vetro does not say).
+    function openLive() {
+        return request(vetro('/inputs'), { timeout: 8000 }).then(function (r) {
+            var tv = ((jsonOf(r) || {}).items || []).filter(function (i) { return i && i.family === 'tv' && typeof i.sourceType === 'number'; })[0];
+            return openSource(tv ? tv.sourceType : 0);
+        });
+    }
     function iconFor(slug, res) {
         return findEntry(slug).then(function (e) {
             if (!e) return null;
@@ -464,7 +505,15 @@ module.exports = function (ctx) {
         en: { on: 'On', off: 'Off', onF: 'On', offF: 'Off', na: 'Unavailable', open: 'Open', closed: 'Closed', opening: 'Opening', closing: 'Closing',
             heat: 'Heat', cool: 'Cool', auto: 'Auto', dry: 'Dry', fan_only: 'Fan', now: 'Now', scene: 'Scene', script: 'Script', locked: 'Locked', unlocked: 'Unlocked', jammed: 'Jammed' },
         it: { on: 'Acceso', off: 'Spento', onF: 'Accesa', offF: 'Spenta', na: 'Non disponibile', open: 'Aperta', closed: 'Chiusa', opening: 'In apertura', closing: 'In chiusura',
-            heat: 'Caldo', cool: 'Freddo', auto: 'Auto', dry: 'Deumidifica', fan_only: 'Ventola', now: 'Ora', scene: 'Scena', script: 'Script', locked: 'Chiusa', unlocked: 'Aperta', jammed: 'Bloccata' }
+            heat: 'Caldo', cool: 'Freddo', auto: 'Auto', dry: 'Deumidifica', fan_only: 'Ventola', now: 'Ora', scene: 'Scena', script: 'Script', locked: 'Chiusa', unlocked: 'Aperta', jammed: 'Bloccata' },
+        es: { on: 'Encendido', off: 'Apagado', onF: 'Encendida', offF: 'Apagada', na: 'No disponible', open: 'Abierta', closed: 'Cerrada', opening: 'Abriendo', closing: 'Cerrando',
+            heat: 'Calor', cool: 'Frío', auto: 'Auto', dry: 'Deshumidificar', fan_only: 'Ventilador', now: 'Ahora', scene: 'Escena', script: 'Script', locked: 'Cerrada', unlocked: 'Abierta', jammed: 'Atascada' },
+        fr: { on: 'Allumé', off: 'Éteint', onF: 'Allumée', offF: 'Éteinte', na: 'Indisponible', open: 'Ouverte', closed: 'Fermée', opening: 'Ouverture', closing: 'Fermeture',
+            heat: 'Chauffage', cool: 'Froid', auto: 'Auto', dry: 'Déshumidif.', fan_only: 'Ventilation', now: 'Maintenant', scene: 'Scène', script: 'Script', locked: 'Verrouillée', unlocked: 'Déverrouillée', jammed: 'Bloquée' },
+        pt: { on: 'Ligado', off: 'Desligado', onF: 'Ligada', offF: 'Desligada', na: 'Indisponível', open: 'Aberta', closed: 'Fechada', opening: 'A abrir', closing: 'A fechar',
+            heat: 'Aquecer', cool: 'Arrefecer', auto: 'Auto', dry: 'Desumidificar', fan_only: 'Ventilação', now: 'Agora', scene: 'Cena', script: 'Script', locked: 'Trancada', unlocked: 'Destrancada', jammed: 'Encravada' },
+        de: { on: 'An', off: 'Aus', onF: 'An', offF: 'Aus', na: 'Nicht verfügbar', open: 'Offen', closed: 'Geschlossen', opening: 'Öffnet', closing: 'Schließt',
+            heat: 'Heizen', cool: 'Kühlen', auto: 'Auto', dry: 'Entfeuchten', fan_only: 'Lüfter', now: 'Jetzt', scene: 'Szene', script: 'Skript', locked: 'Verriegelt', unlocked: 'Entriegelt', jammed: 'Blockiert' }
     };
     var W = WORDS.en, DEC = '.';
     function setLang(l) { l = String(l || '').slice(0, 2).toLowerCase(); W = WORDS[l] || WORDS.en; DEC = l === 'en' || !WORDS[l] ? '.' : ','; }
@@ -679,12 +728,13 @@ module.exports = function (ctx) {
     // --- the Home page server ---
 
     function pageState() {
-        return Promise.all([cfg.rows.apps ? appRow() : Promise.resolve({ apps: [] }), cfg.rows.inputs ? inputs() : Promise.resolve({ items: [], current: null })]).then(function (r) {
+        return Promise.all([cfg.rows.apps ? homeRow() : Promise.resolve({ apps: [] }), cfg.rows.inputs ? inputs() : Promise.resolve({ items: [], current: null })]).then(function (r) {
             var hidden = cfg.hidden || [];
             return {
                 build: BUILD, labels: cfg.labels, rows: cfg.rows, darkening: cfg.darkening, idleMinutes: cfg.idleMinutes,
                 wallpaper: { drift: cfg.wallpaper.drift, crossfade: cfg.wallpaper.crossfade, versions: wallVersions() },
-                apps: r[0].apps.filter(function (a) { return hidden.indexOf(a.slug) < 0; }), appsFrom: r[0].from || null, appsTotal: r[0].apps.length,
+                apps: r[0].apps.filter(shownIn(hidden)), appsFrom: r[0].from || null,
+                appsShown: r[0].apps.filter(function (a) { return !a.special && shownIn(hidden)(a); }).length, appsTotal: r[0].apps.filter(function (a) { return !a.special; }).length,
                 inputs: r[1].items, currentSource: r[1].current, haCards: cfg.rows.ha && cfg.cards.length > 0
             };
         });
@@ -722,7 +772,8 @@ module.exports = function (ctx) {
         }
         if (req.method === 'POST' && url === '/api/open') return readJson(req, 4096, function (e, p) {
             if (e) return json(res, { error: e.message }, 400);
-            var job = typeof p.sourceType === 'number' ? openSource(p.sourceType) : (SLUG_RE.test(p.slug || '') ? openSlug(p.slug) : Promise.reject(new Error('Nothing to open')));
+            var job = typeof p.sourceType === 'number' ? openSource(p.sourceType) : p.slug === LIVE_SLUG ? openLive() :
+                (SLUG_RE.test(p.slug || '') ? openSlug(p.slug) : Promise.reject(new Error('Nothing to open')));
             job.then(function (d) { json(res, d); }, function (x) { json(res, { ok: false, error: x.message }, 409); });
         });
         if (req.method === 'GET' && url === '/api/settings') return json(res, tvSettings());

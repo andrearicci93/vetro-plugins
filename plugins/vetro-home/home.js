@@ -62,7 +62,7 @@ var T = {
     date: function (d, T) { return T.days[d.getDay()] + ', ' + T.months[d.getMonth()] + ' ' + d.getDate(); },
     wx: { 'clear-night': 'Clear', sunny: 'Sunny', partlycloudy: 'Partly cloudy', cloudy: 'Cloudy', rainy: 'Rain', pouring: 'Heavy rain', snowy: 'Snow', 'snowy-rainy': 'Sleet',
       hail: 'Hail', fog: 'Fog', lightning: 'Thunderstorm', 'lightning-rainy': 'Thunderstorm', windy: 'Windy', 'windy-variant': 'Windy', exceptional: 'Warning' },
-    apps: 'Apps', all: 'All', allApps: 'All apps', visible: function (a, b) { return a + ' of ' + b + ' shown'; }, inputs: 'Inputs', on: 'Devices on HDMI ',
+    apps: 'Apps', all: 'All', tv: 'TV', allApps: 'All apps', visible: function (a, b) { return a + ' of ' + b + ' shown'; }, inputs: 'Inputs', on: 'Devices on HDMI ',
     live: 'Live TV', connected: 'Connected', nothing: 'Nothing connected', inUse: 'In use', home: 'Home', hold: 'Hold OK to adjust',
     adjust: 'left / right (or CH −/+) to adjust · OK or Back when done', setup: 'Set up in Vetro', cant: 'Cannot open it: ', weather: 'Weather: ',
     open: 'Open', move: 'Move', remove: 'Remove from Home', add: 'Add to Home', uninstall: 'Uninstall',
@@ -72,7 +72,7 @@ var T = {
     settings: 'Settings', sHelp: '↑ ↓ choose · ← → change · Back closes',
     sMore: 'Home Assistant, the place and the entities: on the Home page inside Vetro', sDl: 'Downloading the wallpapers…',
     S: { set: 'Wallpaper', drift: 'Slow drift', crossfade: 'Fade between times of day', darkening: 'Darkening', wsrc: 'Weather', unit: 'Units',
-      labels: 'Names under icons', inputs: 'Inputs row', connectedOnly: 'Only connected inputs', ha: 'Home cards', idle: 'Dim after' },
+      labels: 'Names under icons', live: 'TV tile', inputs: 'Inputs row', connectedOnly: 'Only connected inputs', ha: 'Home cards', idle: 'Dim after' },
     V: { landscape: 'Landscape', abstract: 'Abstract', own: 'Your pictures', none: 'None', internet: 'Internet', ha: 'Home Assistant', off: 'Off',
       yes: 'On', no: 'Off', never: 'Never', min: ' min' },
     allHelp: '<b>Hold OK</b> on an app to <b>add it to Home</b> or <b>uninstall it</b> (when the TV allows it); on Home, to <b>move</b> or <b>remove</b> it · <i></i> already on Home'
@@ -83,7 +83,7 @@ var T = {
     date: function (d, T) { return T.days[d.getDay()] + ' ' + d.getDate() + ' ' + T.months[d.getMonth()]; },
     wx: { 'clear-night': 'Sereno', sunny: 'Soleggiato', partlycloudy: 'Poco nuvoloso', cloudy: 'Nuvoloso', rainy: 'Pioggia', pouring: 'Rovesci', snowy: 'Neve', 'snowy-rainy': 'Pioggia e neve',
       hail: 'Grandine', fog: 'Nebbia', lightning: 'Temporale', 'lightning-rainy': 'Temporale', windy: 'Vento', 'windy-variant': 'Vento', exceptional: 'Allerta' },
-    apps: 'App', all: 'Tutte', allApps: 'Tutte le app', visible: function (a, b) { return a + ' di ' + b + ' visibili'; }, inputs: 'Ingressi', on: 'Dispositivi su HDMI ',
+    apps: 'App', all: 'Tutte', tv: 'TV', allApps: 'Tutte le app', visible: function (a, b) { return a + ' di ' + b + ' visibili'; }, inputs: 'Ingressi', on: 'Dispositivi su HDMI ',
     live: 'TV in diretta', connected: 'Collegato', nothing: 'Niente collegato', inUse: 'In uso', home: 'Casa', hold: 'Tieni premuto OK per regolare',
     adjust: 'sinistra / destra (o CH −/+) per regolare · OK o Indietro per finire', setup: 'Da configurare in Vetro', cant: 'Non si apre: ', weather: 'Meteo: ',
     open: 'Apri', move: 'Sposta', remove: 'Togli dalla Home', add: 'Aggiungi alla Home', uninstall: 'Disinstalla',
@@ -93,10 +93,94 @@ var T = {
     settings: 'Impostazioni', sHelp: '↑ ↓ scegli · ← → cambia · Indietro chiude',
     sMore: 'Home Assistant, città ed entità: nella pagina Home dentro Vetro', sDl: 'Scarico gli sfondi…',
     S: { set: 'Sfondo', drift: 'Movimento lento', crossfade: 'Dissolvenza tra le fasce', darkening: 'Oscuramento', wsrc: 'Meteo', unit: 'Unità',
-      labels: 'Nomi sotto le icone', inputs: 'Riga Ingressi', connectedOnly: 'Solo ingressi collegati', ha: 'Card Casa', idle: 'Riposo dopo' },
+      labels: 'Nomi sotto le icone', live: 'Casella TV', inputs: 'Riga Ingressi', connectedOnly: 'Solo ingressi collegati', ha: 'Card Casa', idle: 'Riposo dopo' },
     V: { landscape: 'Paesaggio', abstract: 'Astratto', own: 'Le tue foto', none: 'Nessuno', internet: 'Internet', ha: 'Home Assistant', off: 'Spento',
       yes: 'Sì', no: 'No', never: 'Mai', min: ' min' },
     allHelp: '<b>Tieni premuto OK</b> su un\'app per <b>aggiungerla alla Home</b> o <b>disinstallarla</b> (se la TV lo permette); sulla Home, per <b>spostarla</b> o <b>toglierla</b> · <i></i> già nella Home'
+  }  ,
+  es: {
+    days: ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'],
+    months: ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'],
+    date: function (d, T) { return T.days[d.getDay()] + ', ' + d.getDate() + ' de ' + T.months[d.getMonth()]; },
+    wx: { 'clear-night': 'Despejado', sunny: 'Soleado', partlycloudy: 'Parcialmente nublado', cloudy: 'Nublado', rainy: 'Lluvia', pouring: 'Chubascos', snowy: 'Nieve', 'snowy-rainy': 'Aguanieve',
+      hail: 'Granizo', fog: 'Niebla', lightning: 'Tormenta', 'lightning-rainy': 'Tormenta', windy: 'Viento', 'windy-variant': 'Viento', exceptional: 'Alerta' },
+    apps: 'Apps', all: 'Todas', tv: 'TV', allApps: 'Todas las apps', visible: function (a, b) { return a + ' de ' + b + ' visibles'; }, inputs: 'Entradas', on: 'Dispositivos en HDMI ',
+    live: 'TV en directo', connected: 'Conectado', nothing: 'Nada conectado', inUse: 'En uso', home: 'Casa', hold: 'Mantén pulsado OK para ajustar',
+    adjust: 'izquierda / derecha (o CH −/+) para ajustar · OK o Atrás para terminar', setup: 'Configurar en Vetro', cant: 'No se puede abrir: ', weather: 'Tiempo: ',
+    open: 'Abrir', move: 'Mover', remove: 'Quitar de Inicio', add: 'Añadir a Inicio', uninstall: 'Desinstalar',
+    sure: function (n) { return '¿Desinstalar ' + n + '?'; }, yes: 'Desinstalar', cancel: 'Cancelar', moving: 'izquierda / derecha para mover · OK para dejarla aquí · Atrás para cancelar',
+    added: function (n) { return n + ' añadida a Inicio'; }, removed: function (n) { return n + ' quitada de Inicio'; }, removing: function (n) { return 'Desinstalando ' + n + '…'; },
+    gone: function (n) { return n + ' desinstalada'; }, failed: 'No ha funcionado: ',
+    settings: 'Ajustes', sHelp: '↑ ↓ elegir · ← → cambiar · Atrás cierra',
+    sMore: 'Home Assistant, la ciudad y las entidades: en la página Home dentro de Vetro', sDl: 'Descargando los fondos…',
+    S: { set: 'Fondo', drift: 'Movimiento lento', crossfade: 'Fundido entre franjas', darkening: 'Oscurecimiento', wsrc: 'Tiempo', unit: 'Unidades',
+      labels: 'Nombres bajo los iconos', live: 'Casilla TV', inputs: 'Fila de entradas', connectedOnly: 'Solo entradas conectadas', ha: 'Tarjetas de casa', idle: 'Reposo tras' },
+    V: { landscape: 'Paisaje', abstract: 'Abstracto', own: 'Tus fotos', none: 'Ninguno', internet: 'Internet', ha: 'Home Assistant', off: 'Apagado',
+      yes: 'Sí', no: 'No', never: 'Nunca', min: ' min' },
+    allHelp: '<b>Mantén pulsado OK</b> en una app para <b>añadirla a Inicio</b> o <b>desinstalarla</b> (si la TV lo permite); en Inicio, para <b>moverla</b> o <b>quitarla</b> · <i></i> ya en Inicio'
+  },
+  fr: {
+    days: ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'],
+    months: ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'],
+    date: function (d, T) { return T.days[d.getDay()] + ' ' + d.getDate() + ' ' + T.months[d.getMonth()]; },
+    wx: { 'clear-night': 'Dégagé', sunny: 'Ensoleillé', partlycloudy: 'Partiellement nuageux', cloudy: 'Nuageux', rainy: 'Pluie', pouring: 'Averses', snowy: 'Neige', 'snowy-rainy': 'Pluie et neige',
+      hail: 'Grêle', fog: 'Brouillard', lightning: 'Orage', 'lightning-rainy': 'Orage', windy: 'Vent', 'windy-variant': 'Vent', exceptional: 'Alerte' },
+    apps: 'Applis', all: 'Toutes', tv: 'TV', allApps: 'Toutes les applis', visible: function (a, b) { return a + ' sur ' + b + ' affichées'; }, inputs: 'Entrées', on: 'Appareils sur HDMI ',
+    live: 'TV en direct', connected: 'Connecté', nothing: 'Rien de connecté', inUse: 'En cours', home: 'Maison', hold: 'Maintenez OK pour régler',
+    adjust: 'gauche / droite (ou CH −/+) pour régler · OK ou Retour pour finir', setup: 'À configurer dans Vetro', cant: 'Impossible d\'ouvrir : ', weather: 'Météo : ',
+    open: 'Ouvrir', move: 'Déplacer', remove: 'Retirer de l\'accueil', add: 'Ajouter à l\'accueil', uninstall: 'Désinstaller',
+    sure: function (n) { return 'Désinstaller ' + n + ' ?'; }, yes: 'Désinstaller', cancel: 'Annuler', moving: 'gauche / droite pour déplacer · OK pour la laisser ici · Retour pour annuler',
+    added: function (n) { return n + ' ajoutée à l\'accueil'; }, removed: function (n) { return n + ' retirée de l\'accueil'; }, removing: function (n) { return 'Désinstallation de ' + n + '…'; },
+    gone: function (n) { return n + ' désinstallée'; }, failed: 'Ça n\'a pas marché : ',
+    settings: 'Réglages', sHelp: '↑ ↓ choisir · ← → modifier · Retour ferme',
+    sMore: 'Home Assistant, la ville et les entités : sur la page Home dans Vetro', sDl: 'Téléchargement des fonds…',
+    S: { set: 'Fond d\'écran', drift: 'Mouvement lent', crossfade: 'Fondu entre les moments', darkening: 'Assombrissement', wsrc: 'Météo', unit: 'Unités',
+      labels: 'Noms sous les icônes', live: 'Case TV', inputs: 'Ligne Entrées', connectedOnly: 'Entrées connectées seulement', ha: 'Cartes maison', idle: 'Veille après' },
+    V: { landscape: 'Paysage', abstract: 'Abstrait', own: 'Vos photos', none: 'Aucun', internet: 'Internet', ha: 'Home Assistant', off: 'Désactivée',
+      yes: 'Oui', no: 'Non', never: 'Jamais', min: ' min' },
+    allHelp: '<b>Maintenez OK</b> sur une appli pour l\'<b>ajouter à l\'accueil</b> ou la <b>désinstaller</b> (si la TV le permet) ; sur l\'accueil, pour la <b>déplacer</b> ou la <b>retirer</b> · <i></i> déjà sur l\'accueil'
+  },
+  pt: {
+    days: ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'],
+    months: ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'],
+    date: function (d, T) { return T.days[d.getDay()] + ', ' + d.getDate() + ' de ' + T.months[d.getMonth()]; },
+    wx: { 'clear-night': 'Limpo', sunny: 'Ensolarado', partlycloudy: 'Parcialmente nublado', cloudy: 'Nublado', rainy: 'Chuva', pouring: 'Aguaceiros', snowy: 'Neve', 'snowy-rainy': 'Chuva e neve',
+      hail: 'Granizo', fog: 'Nevoeiro', lightning: 'Trovoada', 'lightning-rainy': 'Trovoada', windy: 'Vento', 'windy-variant': 'Vento', exceptional: 'Alerta' },
+    apps: 'Apps', all: 'Todas', tv: 'TV', allApps: 'Todas as apps', visible: function (a, b) { return a + ' de ' + b + ' visíveis'; }, inputs: 'Entradas', on: 'Dispositivos em HDMI ',
+    live: 'TV ao vivo', connected: 'Ligado', nothing: 'Nada ligado', inUse: 'Em uso', home: 'Casa', hold: 'Mantenha OK premido para ajustar',
+    adjust: 'esquerda / direita (ou CH −/+) para ajustar · OK ou Voltar para terminar', setup: 'Configurar no Vetro', cant: 'Não abre: ', weather: 'Tempo: ',
+    open: 'Abrir', move: 'Mover', remove: 'Tirar do Início', add: 'Adicionar ao Início', uninstall: 'Desinstalar',
+    sure: function (n) { return 'Desinstalar ' + n + '?'; }, yes: 'Desinstalar', cancel: 'Cancelar', moving: 'esquerda / direita para mover · OK para a deixar aqui · Voltar para cancelar',
+    added: function (n) { return n + ' adicionada ao Início'; }, removed: function (n) { return n + ' tirada do Início'; }, removing: function (n) { return 'A desinstalar ' + n + '…'; },
+    gone: function (n) { return n + ' desinstalada'; }, failed: 'Não funcionou: ',
+    settings: 'Definições', sHelp: '↑ ↓ escolher · ← → mudar · Voltar fecha',
+    sMore: 'Home Assistant, a cidade e as entidades: na página Home dentro do Vetro', sDl: 'A transferir os fundos…',
+    S: { set: 'Fundo', drift: 'Movimento lento', crossfade: 'Transição entre períodos', darkening: 'Escurecimento', wsrc: 'Tempo', unit: 'Unidades',
+      labels: 'Nomes sob os ícones', live: 'Mosaico TV', inputs: 'Linha de entradas', connectedOnly: 'Só entradas ligadas', ha: 'Cartões da casa', idle: 'Repouso após' },
+    V: { landscape: 'Paisagem', abstract: 'Abstrato', own: 'As suas fotos', none: 'Nenhum', internet: 'Internet', ha: 'Home Assistant', off: 'Desligado',
+      yes: 'Sim', no: 'Não', never: 'Nunca', min: ' min' },
+    allHelp: '<b>Mantenha OK premido</b> numa app para a <b>adicionar ao Início</b> ou <b>desinstalar</b> (se a TV o permitir); no Início, para a <b>mover</b> ou <b>tirar</b> · <i></i> já no Início'
+  },
+  de: {
+    days: ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'],
+    months: ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'],
+    date: function (d, T) { return T.days[d.getDay()] + ', ' + d.getDate() + '. ' + T.months[d.getMonth()]; },
+    wx: { 'clear-night': 'Klar', sunny: 'Sonnig', partlycloudy: 'Leicht bewölkt', cloudy: 'Bewölkt', rainy: 'Regen', pouring: 'Starkregen', snowy: 'Schnee', 'snowy-rainy': 'Schneeregen',
+      hail: 'Hagel', fog: 'Nebel', lightning: 'Gewitter', 'lightning-rainy': 'Gewitter', windy: 'Windig', 'windy-variant': 'Windig', exceptional: 'Warnung' },
+    apps: 'Apps', all: 'Alle', tv: 'TV', allApps: 'Alle Apps', visible: function (a, b) { return a + ' von ' + b + ' sichtbar'; }, inputs: 'Eingänge', on: 'Geräte an HDMI ',
+    live: 'Live-TV', connected: 'Verbunden', nothing: 'Nichts verbunden', inUse: 'Aktiv', home: 'Zuhause', hold: 'OK gedrückt halten zum Einstellen',
+    adjust: 'links / rechts (oder CH −/+) zum Einstellen · OK oder Zurück zum Beenden', setup: 'In Vetro einrichten', cant: 'Lässt sich nicht öffnen: ', weather: 'Wetter: ',
+    open: 'Öffnen', move: 'Verschieben', remove: 'Vom Home entfernen', add: 'Zum Home hinzufügen', uninstall: 'Deinstallieren',
+    sure: function (n) { return n + ' deinstallieren?'; }, yes: 'Deinstallieren', cancel: 'Abbrechen', moving: 'links / rechts zum Verschieben · OK lässt sie hier · Zurück bricht ab',
+    added: function (n) { return n + ' zum Home hinzugefügt'; }, removed: function (n) { return n + ' vom Home entfernt'; }, removing: function (n) { return n + ' wird deinstalliert…'; },
+    gone: function (n) { return n + ' deinstalliert'; }, failed: 'Hat nicht geklappt: ',
+    settings: 'Einstellungen', sHelp: '↑ ↓ wählen · ← → ändern · Zurück schließt',
+    sMore: 'Home Assistant, Ort und Entitäten: auf der Home-Seite in Vetro', sDl: 'Hintergründe werden geladen…',
+    S: { set: 'Hintergrund', drift: 'Langsame Bewegung', crossfade: 'Überblenden der Tageszeiten', darkening: 'Abdunkeln', wsrc: 'Wetter', unit: 'Einheit',
+      labels: 'Namen unter Symbolen', live: 'TV-Kachel', inputs: 'Zeile Eingänge', connectedOnly: 'Nur verbundene Eingänge', ha: 'Smart-Home-Karten', idle: 'Ruhe nach' },
+    V: { landscape: 'Landschaft', abstract: 'Abstrakt', own: 'Eigene Bilder', none: 'Keiner', internet: 'Internet', ha: 'Home Assistant', off: 'Aus',
+      yes: 'Ein', no: 'Aus', never: 'Nie', min: ' Min.' },
+    allHelp: '<b>OK gedrückt halten</b>: App <b>zum Home hinzufügen</b> oder <b>deinstallieren</b> (wenn der TV es erlaubt); auf dem Home <b>verschieben</b> oder <b>entfernen</b> · <i></i> schon auf dem Home'
   }
 };
 var L = T[LANG] || T.en;
@@ -189,16 +273,20 @@ setInterval(function () {
 }, 3750);
 
 // ---------- rows ----------
+// The All apps and Settings tiles travel in the app list, so they move like the apps do.
+function special(a) { return a.special === 'all' ? L.all : a.special === 'settings' ? L.settings : a.special === 'live' ? L.tv : null; }
+function appTile(a, cls) {
+  var sp = a.special, ic = sp === 'all' ? icon('grid') : sp === 'settings' ? icon('gear', ' stroke-width="1.4"') : sp === 'live' ? icon('antenna', ' stroke-width="1.4"') : null;
+  return '<div class="tile app' + cls + '" data-slug="' + esc(a.slug) + '"' + (sp === 'all' ? ' data-all="1"' : sp === 'settings' ? ' data-set="1"' : '') + '>' +
+    (ic ? '<div class="ic all">' + ic + '</div>' : '<div class="ic"><img src="/api/icon/' + encodeURIComponent(a.slug) + '"></div>') +
+    '<div class="nm">' + esc(special(a) || a.label) + '</div></div>';
+}
 function buildRows() {
   var st = S.state, html = '', rows = [];
   if (st.rows.apps && st.apps.length) {
-    var shown = st.apps.length, tot = st.appsTotal;
+    var shown = st.appsShown, tot = st.appsTotal;
     html += '<div class="row" data-r="apps"><h2>' + L.apps + '<span>' + (tot > shown ? L.visible(shown, tot) : '') + '</span></h2><div class="strip"><div class="track">' +
-      '<div class="tile app" data-all="1"><div class="ic all">' + icon('grid') + '</div><div class="nm">' + L.all + '</div></div>' +
-      '<div class="tile app" data-set="1"><div class="ic all">' + icon('gear', ' stroke-width="1.4"') + '</div><div class="nm">' + L.settings + '</div></div>' +
-      st.apps.map(function (a) {
-        return '<div class="tile app" data-slug="' + esc(a.slug) + '"><div class="ic"><img src="/api/icon/' + encodeURIComponent(a.slug) + '"></div><div class="nm">' + esc(a.label) + '</div></div>';
-      }).join('') +
+      st.apps.map(function (a) { return appTile(a, ''); }).join('') +
       '</div></div></div>';
     rows.push('apps');
   }
@@ -298,6 +386,7 @@ function open(body) {
   veil();
   api('/api/open', body).catch(function (e) { $('veil').className = ''; toast(L.cant + e.message); });
 }
+function openApp(a) { return a.special === 'settings' ? openSettings() : open({ slug: a.slug }); }
 function activate() {
   var r = S.rows[S.focus.row], el = items(S.focus.row)[S.focus.idx[S.focus.row]];
   if (!el) return;
@@ -328,7 +417,7 @@ function adjust(dir) {
 // ---------- all apps ----------
 function gridHtml() {
   return '<div id="gt">' + S.all.map(function (a) {
-    return '<div class="tile app' + (a.inHome ? ' home' : '') + '" data-slug="' + esc(a.slug) + '"><div class="ic"><img src="/api/icon/' + encodeURIComponent(a.slug) + '"></div><div class="nm">' + esc(a.label) + '</div></div>';
+    return appTile(a, a.inHome ? ' home' : '');
   }).join('') + '</div>';
 }
 function loadAll() {
@@ -386,15 +475,18 @@ function openMenu(where) {
   if (where === 'home') {
     t = homeApp();
     if (!t) return;
-    opts = [{ id: 'move', label: L.move }, { id: 'hide', label: L.remove }];
+    opts = [{ id: 'move', label: L.move }];
+    if (!t.app.locked) opts.push({ id: 'hide', label: L.remove });
   } else {
     var a = S.all && S.all[S.allIdx];
     if (!a) return;
     t = { app: a, el: $('grid').querySelectorAll('.app')[S.allIdx] };
-    opts = [{ id: 'open', label: L.open }, a.inHome ? { id: 'hide', label: L.remove } : { id: 'add', label: L.add }];
+    opts = [{ id: 'open', label: L.open }];
+    if (!a.inHome) opts.push({ id: 'add', label: L.add });
+    else if (!a.locked) opts.push({ id: 'hide', label: L.remove });
     if (a.removable) opts.push({ id: 'uninstall', label: L.uninstall, warn: true });
   }
-  S.menu = { where: where, app: t.app, el: t.el, opts: opts, idx: 0, title: t.app.label };
+  S.menu = { where: where, app: t.app, el: t.el, opts: opts, idx: 0, title: special(t.app) || t.app.label };
   paintMenu();
 }
 function paintMenu() {
@@ -429,10 +521,11 @@ function choose() {
     return paintMenu();
   }
   closeMenu();
-  if (o.id === 'open') { closeAll(); return open({ slug: a.slug }); }
+  if (o.id === 'open') { closeAll(); return openApp(a); }
   if (o.id === 'move') { S.moving = { slug: a.slug, before: S.state.apps.slice() }; return paintFocus(); }
-  if (o.id === 'add') return rowChange({ op: 'add', slug: a.slug }).then(function () { toast(L.added(a.label)); return loadAll(); }).catch(function (e) { toast(L.failed + e.message); });
-  if (o.id === 'hide') return rowChange({ op: 'hide', slug: a.slug }).then(function () { toast(L.removed(a.label)); if (S.all) return loadAll(); }).catch(function (e) { toast(L.failed + e.message); });
+  var name = special(a) || a.label;
+  if (o.id === 'add') return rowChange({ op: 'add', slug: a.slug }).then(function () { toast(L.added(name)); return loadAll(); }).catch(function (e) { toast(L.failed + e.message); });
+  if (o.id === 'hide') return rowChange({ op: 'hide', slug: a.slug }).then(function () { toast(L.removed(name)); if (S.all) return loadAll(); }).catch(function (e) { toast(L.failed + e.message); });
 }
 // moving an app along the row: the list changes at once, the order is kept on OK
 function moveBy(dir) {
@@ -441,7 +534,7 @@ function moveBy(dir) {
   var j = i + dir;
   if (i < 0 || j < 0 || j >= apps.length) return;
   var t = apps[i]; apps[i] = apps[j]; apps[j] = t;
-  S.focus.idx[S.focus.row] = j + 2;   // the All and Settings tiles come first
+  S.focus.idx[S.focus.row] = j;
   buildRows();
 }
 function endMove(keep) {
@@ -466,6 +559,7 @@ function settingRows() {
   ];
   if (c.weather.source !== 'off') rows.push({ k: 'unit', opts: ['c', 'f'], val: c.weather.unit, fmt: function (v) { return v === 'f' ? '°F' : '°C'; } });
   rows.push({ k: 'labels', bool: true, val: c.labels });
+  rows.push({ k: 'live', bool: true, val: c.liveTile });
   rows.push({ k: 'inputs', bool: true, val: c.rows.inputs });
   if (c.rows.inputs) rows.push({ k: 'connectedOnly', bool: true, val: c.inputs.connectedOnly });
   if (c.hasCards) rows.push({ k: 'ha', bool: true, val: c.rows.ha });
@@ -505,6 +599,7 @@ function changeSetting(dir) {
   else if (r.k === 'darkening') { c.darkening = v; P.darkening = v; $('shade').style.opacity = v / 100; }
   else if (r.k === 'wsrc' || r.k === 'unit') { c.weather[r.k === 'wsrc' ? 'source' : 'unit'] = v; P.weather = P.weather || {}; P.weather[r.k === 'wsrc' ? 'source' : 'unit'] = v; }
   else if (r.k === 'labels') { c.labels = v; P.labels = v; document.body.classList.toggle('nolabels', !v); }
+  else if (r.k === 'live') { c.liveTile = v; P.liveTile = v; }
   else if (r.k === 'inputs' || r.k === 'ha') { c.rows[r.k] = v; P.rows = P.rows || {}; P.rows[r.k] = v; }
   else if (r.k === 'connectedOnly') { c.inputs.connectedOnly = v; P.inputs = { connectedOnly: v }; }
   else if (r.k === 'idle') { c.idleMinutes = v; P.idleMinutes = v; }
@@ -611,7 +706,7 @@ document.addEventListener('keyup', function (e) {
   okDown = 0;
   if (okLong) { okLong = false; return; }
   if (S.menu || S.moving || S.set) return;
-  if (S.all) { var a = S.all[S.allIdx]; closeAll(); if (a) open({ slug: a.slug }); return; }
+  if (S.all) { var a = S.all[S.allIdx]; closeAll(); if (a) openApp(a); return; }
   activate();
 });
 
