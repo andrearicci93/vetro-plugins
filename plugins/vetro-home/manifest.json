@@ -1,0 +1,15 @@
+{
+  "id": "vetro-home",
+  "name": "Vetro Home",
+  "version": "0.4.0",
+  "apiVersion": 1,
+  "permissions": [
+    "exec"
+  ],
+  "author": "itsjustdeepred",
+  "description": "Home key screen: clock, weather (Open-Meteo or Home Assistant), HA values and cards, apps and inputs over wallpapers from GitHub. Needs its TV app.",
+  "main": "index.js",
+  "ui": {
+    "label": "Home"
+  }
+}
