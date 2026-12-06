@@ -27,18 +27,6 @@ test('WLED helper has platform and 32-bit native guards', () => {
     assert.match(plane,/IntPtr\.Size != 4/);
 });
 
-test('video color format is probed before capture and retained after reset', () => {
-    const plane = fs.readFileSync(path.join(root,'plugins/wled-screen-sync/VideoPlaneCapture.cs'),'utf8');
-    const init = plane.indexOf('public static string Init()');
-    const initEnd = plane.indexOf('public static string Reset()',init);
-    const capture = plane.indexOf('public static VideoPlaneResult Capture()');
-    const probe = plane.indexOf('if (!_cfProbed) ProbeColorFormatOnce();',capture);
-    const nativeCapture = plane.indexOf('r.Rc = _call(ReqW, ReqH, _param);',capture);
-    assert(init>=0 && initEnd>init && capture>initEnd);
-    assert.match(plane.slice(init,initEnd),/if \(_cfProbed\) Marshal\.WriteInt32\(_param, OffColorFormat, ChosenColorFormat\);/);
-    assert(probe>capture && probe<nativeCapture);
-});
-
 const http = require('node:http');
 const events = require('node:events');
 const os = require('node:os');
@@ -129,8 +117,8 @@ test('WLED validation failure keeps capture stopped and Start validates again be
     const shard=require('../plugins/wled-screen-sync')(h.ctx);
     t.after(()=>shard.stop());
     await shard.start();
-    assert.equal(shard.status().state,'failed');
-    assert.match(shard.status().stdout,/Press Start to retry/);
+    assert.equal(shard.status().state,'validation-backoff');
+    assert.match(shard.status().stdout,/Retrying in 5 seconds/);
     assert(!h.commands.some(command=>command.includes('systemd-run')));
     assert(!fs.existsSync(path.join(h.ctx.dir,'runtime','capture-heartbeat')));
 
@@ -145,6 +133,34 @@ test('WLED validation failure keeps capture stopped and Start validates again be
     const started=await routeCall(shard.route,'POST','capture-action',{action:'start'});
     assert.equal(started.body.ok,true);
     assert(h.requests.filter(request=>request.path==='/json/info').length>checks);
+    assert(h.commands.some(command=>command.includes('systemd-run')));
+});
+
+test('cold boot validation retries with backoff before enabling capture',async t=>{
+    const address='192.168.2.1', h=harness(t,{Wled:address});
+    const timers=new Map();
+    t.mock.method(global,'setInterval',(fn,ms)=>{timers.set(ms,fn);return ms;});
+    t.mock.method(global,'clearInterval',ms=>timers.delete(ms));
+    let now=50000;
+    t.mock.method(Date,'now',()=>now);
+    h.rejectInfo(address);
+    const shard=require('../plugins/wled-screen-sync')(h.ctx);
+    t.after(()=>shard.stop());
+    await shard.start();
+    const count=()=>h.requests.filter(request=>request.path==='/json/info').length;
+    const initial=count();
+    await timers.get(5000)();
+    assert.equal(count(),initial);
+    now+=5000;
+    await timers.get(5000)();
+    assert.equal(count(),initial+1);
+    assert.match(shard.status().stdout,/Retrying in 10 seconds/);
+    assert(!h.commands.some(command=>command.includes('systemd-run')));
+    assert(!fs.existsSync(path.join(h.ctx.dir,'runtime','capture-heartbeat')));
+    h.rejectInfo(null);
+    now+=10000;
+    await timers.get(5000)();
+    assert.equal(count(),initial+2);
     assert(h.commands.some(command=>command.includes('systemd-run')));
 });
 

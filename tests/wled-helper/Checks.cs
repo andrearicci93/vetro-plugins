@@ -175,6 +175,11 @@ class Checks
         Require(WledAmbiPpi.HasCaptureHeartbeat(runtime, now));
         Require(!WledAmbiPpi.HasCaptureHeartbeat(symDir, now));
         Require(!WledAmbiPpi.HasCaptureHeartbeat(runtime, now.AddSeconds(7)));
+        long second = System.Diagnostics.Stopwatch.Frequency;
+        Require(WledAmbiPpi.HasCaptureHeartbeat(runtime, now.AddMinutes(-1), second));
+        Require(!WledAmbiPpi.HasCaptureHeartbeat(runtime, now.AddMinutes(-1).AddSeconds(9), 10 * second));
+        File.SetLastWriteTimeUtc(heartbeat, now.AddMinutes(-1).AddSeconds(9));
+        Require(WledAmbiPpi.HasCaptureHeartbeat(runtime, now.AddMinutes(-1).AddSeconds(9), 10 * second));
         File.Delete(heartbeat);
         File.CreateSymbolicLink(heartbeat, victim);
         Require(!WledAmbiPpi.HasCaptureHeartbeat(runtime, now.AddSeconds(1)));

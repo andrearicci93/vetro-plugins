@@ -6,6 +6,7 @@ module.exports = function(ctx) {
     var runtimeDir = path.join(ctx.dir,'runtime');
     var heartbeat = path.join(runtimeDir,'capture-heartbeat');
     var failures=0, nextCheck=0, startedAt=0, failedStarts=false, epoch=0, checks=Promise.resolve();
+    var validationFailures=0, nextValidation=0;
     function settings(){return ctx.config.get() || {};}
     function hasTarget(){return isPrivateIpv4(settings().Wled);}
     function shouldRun(){return active && captureEnabled && hasTarget();}
@@ -97,17 +98,33 @@ module.exports = function(ctx) {
         if(generation!==epoch)return;
         captureEnabled=false;
         clearHeartbeat();clearRuntime();
-        detail={stdout:'WLED controller validation failed: '+error.message+'. Press Start to retry.',state:'failed'};
+        var message='WLED controller validation failed: '+error.message;
+        validationFailures++;
+        if(validationFailures>=5){
+            detail={stdout:message+'. Press Start to retry.',state:'failed'};
+            return;
+        }
+        var delay=5000*Math.pow(2,validationFailures-1);
+        nextValidation=Date.now()+delay;
+        detail={stdout:message+'. Retrying in '+delay/1000+' seconds.',state:'validation-backoff'};
     }
     function startAfterValidation(generation){
+        nextValidation=0;
         return settingsRoute.start().then(function(){
             if(!active || generation!==epoch)return;
+            validationFailures=0;
             resetBudget();
             captureEnabled=true;
             if(hasTarget()){tickRuntime();return check(true);}
             clearHeartbeat();clearRuntime();detail={stdout:'Select a private IPv4 WLED target',state:'waiting'};
             return queue(stopUnit).catch(function(e){stopFailed(generation,e);});
         },function(error){validationFailed(generation,error);});
+    }
+    function poll(){
+        if(active && nextValidation && Date.now()>=nextValidation){
+            return startAfterValidation(epoch);
+        }
+        return check();
     }
     function check(force){
         if((!force && busy) || !shouldRun() || Date.now()<nextCheck)return checks;
@@ -146,6 +163,7 @@ module.exports = function(ctx) {
         if(next.Wled===previous.Wled)return;
         if(!hasTarget()){
             var generation=++epoch;
+            nextValidation=0;
             clearHeartbeat();clearRuntime();detail={stdout:'Select a private IPv4 WLED target',state:'waiting'};
             return queue(stopUnit).catch(function(e){stopFailed(generation,e);});
         }else if(active && captureEnabled){resetBudget();tickRuntime();check(true);}
@@ -180,6 +198,7 @@ module.exports = function(ctx) {
                 var action=JSON.parse(body).action;
                 if(action==='stop'){
                     var stopEpoch=++epoch;
+                    nextValidation=0;
                     captureEnabled=false;resetBudget();clearHeartbeat();clearRuntime();
                     detail={stdout:'Capture stopping',state:'stopping'};
                     queue(stopUnit).then(function(){
@@ -192,6 +211,7 @@ module.exports = function(ctx) {
                 } else if(action==='start' || action==='restart'){
                     if(!active || !hasTarget())throw Error('Enable the Shard and select a WLED target first');
                     var generation=++epoch;
+                    nextValidation=0;validationFailures=0;
                     captureEnabled=false;clearHeartbeat();clearRuntime();
                     if(action==='restart'){
                         detail={stdout:'Capture stopping',state:'stopping'};
@@ -218,12 +238,14 @@ module.exports = function(ctx) {
         writeAsset('Colour.deps.json',fs.readFileSync(path.join(__dirname,'Colour.deps.json'),'utf8'));
         var startEpoch=++epoch;
         active=true;captureEnabled=false;resetBudget();
+        validationFailures=0;nextValidation=0;
         clearInterval(timer);clearInterval(hdrTimer);timer=null;hdrTimer=null;
         clearHeartbeat();clearRuntime();
-        hdrTimer=setInterval(tickRuntime,2000);timer=setInterval(check,5000);
+        hdrTimer=setInterval(tickRuntime,2000);timer=setInterval(poll,5000);
         return startAfterValidation(startEpoch);
     },stop:function(){
         var generation=++epoch, helperStopped=false;
+        nextValidation=0;
         active=false;captureEnabled=false;clearInterval(timer);clearInterval(hdrTimer);timer=null;hdrTimer=null;
         settingsRoute.pause();
         clearHeartbeat();clearRuntime();

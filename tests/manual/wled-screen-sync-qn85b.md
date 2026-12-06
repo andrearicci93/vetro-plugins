@@ -248,3 +248,15 @@ The reviewer's separate run reported native `rc=-1`. The 16-region fallback was 
 A live Screen sync check on the installed 0.9.6 build reported a 960 × 540 native video plane with 538 regions at 38.15–38.21 scans/s, with zero reported plane or UDP errors. These are scan rates. The picture changed 0–1.80 times/s in the observed windows.
 
 The owner reports that full-picture capture currently works mainly on external inputs. On the Tizen Home screen and in built-in Tizen apps, capture switches to the TV color sampler. Live diagnostics identified the input as unknown during this check, so the readings verify native capture on the active source and the source-by-source behavior reflects the owner's observations.
+
+## 0.9.10 owner mode check on QN55QN85BAFXZC
+
+The TV owner reported the following results for the reviewed build.
+
+| Mode | Owner observation |
+| --- | --- |
+| Screen sync | Worked during normal playback. |
+| TV audio sync | Worked as expected. |
+| Screen + TV audio | Worked as expected during normal playback. |
+
+For modes that use picture capture, DRM protected content fell back to the TV color sampler. If native capture returned `rc=-4` or became stuck, recovery required either restarting the TV or turning Game Mode on and then back off.

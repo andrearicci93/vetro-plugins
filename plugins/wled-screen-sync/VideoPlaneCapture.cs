@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 namespace TizenAmbilight
@@ -153,17 +152,6 @@ namespace TizenAmbilight
 
         public static string ResolvedPath = "";
 
-        // ---- color_format: the field we never set, and the suspected chroma gate ----
-        // secvideo_capture_param has color_format at +0x1c and we have sent 0 in every call ever
-        // made. On the first capture the app now sweeps 0..5, measures the chroma SPREAD each value
-        // produces, and keeps the best. If every value is flat the field is not the gate and the app
-        // says so in its stats/status rather than pretending colour is coming.
-        const int OffColorFormat = 0x1c;
-        public static int ChosenColorFormat = -1;
-        public static double ChosenChromaSpread = -1;
-        public static string ColorFormatVerdict = "not probed";
-        static bool _cfProbed;
-        public static readonly List<object> ColorFormatProbe = new List<object>();
         public static IntPtr FunctionPointer { get { return _fn; } }
         public static bool Ready { get { return _call != null; } }
 
@@ -206,7 +194,6 @@ namespace TizenAmbilight
 
                 _call = (CaptureVideoMainFn)Marshal.GetDelegateForFunctionPointer(
                             _fn, typeof(CaptureVideoMainFn));
-                if (_cfProbed) Marshal.WriteInt32(_param, OffColorFormat, ChosenColorFormat);
                 return null;
             }
             catch (Exception e)
@@ -243,69 +230,6 @@ namespace TizenAmbilight
             _lib = IntPtr.Zero;
         }
 
-        /// <summary>Measure the chroma spread one color_format value produces. Returns -1 if the
-        /// call did not succeed. Settled on hardware: every value 0..5 produced byte-identical chroma,
-        /// so color_format is NOT the gate on this device.</summary>
-        static double ChromaSpreadFor(int cf)
-        {
-            Marshal.WriteInt32(_param, OffColorFormat, cf);
-            for (int i = 0; i < CBytes; i++) Marshal.WriteByte(_bufC, i, 0);   // a no-write must be visible
-            int rc = _call(ReqW, ReqH, _param);
-            var rec = new Dictionary<string, object> { { "color_format", (long)cf }, { "rc", (long)rc } };
-            if (rc != 0) { ColorFormatProbe.Add(rec); return -1; }
-
-            Marshal.Copy(_bufC, _c, 0, CBytes);
-            long us = 0, vs = 0, us2 = 0, vs2 = 0; long n = 0;
-            int umin = 255, umax = 0, vmin = 255, vmax = 0;
-            for (int i = 0; i + 1 < CBytes; i += 2)
-            {
-                byte u = _c[i], v = _c[i + 1];
-                us += u; us2 += (long)u * u; vs += v; vs2 += (long)v * v; n++;
-                if (u < umin) umin = u; if (u > umax) umax = u;
-                if (v < vmin) vmin = v; if (v > vmax) vmax = v;
-            }
-            double um = (double)us / n, vm = (double)vs / n;
-            double ust = Math.Sqrt(Math.Max(0, (double)us2 / n - um * um));
-            double vst = Math.Sqrt(Math.Max(0, (double)vs2 / n - vm * vm));
-            rec["U_mean"] = Math.Round(um, 2); rec["U_stdev"] = Math.Round(ust, 3);
-            rec["U_range"] = umin + "-" + umax;
-            rec["V_mean"] = Math.Round(vm, 2); rec["V_stdev"] = Math.Round(vst, 3);
-            rec["V_range"] = vmin + "-" + vmax;
-            rec["chroma_spread"] = Math.Round(ust + vst, 3);
-            ColorFormatProbe.Add(rec);
-            return ust + vst;
-        }
-
-        static void ProbeColorFormatOnce()
-        {
-            _cfProbed = true;
-            if (_call == null) { ColorFormatVerdict = "no call"; return; }
-            double best = -1; int bestCf = 0; int ok = 0;
-            for (int cf = 0; cf <= 5; cf++)
-            {
-                double sp = ChromaSpreadFor(cf);
-                if (sp >= 0) { ok++; if (sp > best) { best = sp; bestCf = cf; } }
-            }
-            if (ok == 0)
-            {
-                ChosenColorFormat = 0; ChosenChromaSpread = -1;
-                ColorFormatVerdict = "every color_format failed - capture is wedged (reboot needed)";
-            }
-            else if (best > 8.0)
-            {
-                ChosenColorFormat = bestCf; ChosenChromaSpread = best;
-                ColorFormatVerdict = "color_format=" + bestCf + " gives real chroma (spread " +
-                                     Math.Round(best, 2) + ") - USING IT";
-            }
-            else
-            {
-                ChosenColorFormat = 0; ChosenChromaSpread = best;
-                ColorFormatVerdict = "flat for EVERY value (best " + Math.Round(best, 2) +
-                                     " <= 8): color_format is not the gate, the plane carries no usable chroma";
-            }
-            Marshal.WriteInt32(_param, OffColorFormat, ChosenColorFormat);
-        }
-
         /// <summary>One frame. NO file, NO encoder, NO decoder: the library writes the video plane
         /// straight into buffers this process owns and the planes are handed over RAW (the RGBA
         /// conversion this once did was removed - it cost ~115 ms/frame to produce 73 numbers).
@@ -318,7 +242,6 @@ namespace TizenAmbilight
         {
             var r = new VideoPlaneResult();
             if (_call == null) { r.Rc = -1; r.Error = "not initialised"; return r; }
-            if (!_cfProbed) ProbeColorFormatOnce();
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
             try

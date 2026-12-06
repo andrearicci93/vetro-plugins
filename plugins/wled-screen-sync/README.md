@@ -8,6 +8,8 @@ The 0.9.5 three-mode run on the QN55QN85BAFXZC verified the 16-region fallback f
 
 On the same TV, a 0.9.6 follow-up observed native 960 × 540 capture. The owner reports that full-picture capture works mainly on external inputs and switches to the TV color sampler on the Tizen Home screen and in built-in apps. The live status did not identify the active input during the follow-up.
 
+The owner reported that all three modes worked on 0.9.10. DRM protected playback fell back to the TV color sampler. If full-picture capture returned `rc=-4` or became stuck, toggling Game Mode on and back off or restarting the TV restored capture. See the [0.9.10 manual results](../../tests/manual/wled-screen-sync-qn85b.md#0910-owner-mode-check-on-qn55qn85bafxzc).
+
 ## Dashboard and discovery
 
 Find WLED controllers sends one local mDNS query for the WLED service. Selecting a discovered controller connects immediately. For manual IPv4 entry, use Apply. Reset defaults preserves the connected controller and strip layout. Manual IPv4 entry works when multicast is unavailable. Discovery was verified on a LAN with two controllers.
@@ -38,13 +40,14 @@ The dashboard reports the signal state and received PCM bytes. Quiet audio fades
 
 ## Commands it runs
 
-- `systemctl is-active`, `stop`, and `reset-failed` manage the shard's capture service. `systemd-run` runs the bundled helper under `/usr/bin/dotnet`.
+- `systemctl is-active`, `stop`, and `reset-failed` manage the shard's capture service. After a failed stop, `systemctl show --property=LoadState` checks whether the unit is already gone. `systemd-run` runs the bundled helper under `/usr/bin/dotnet`.
 - Node reads the helper status and preview with filesystem APIs.
 - `busctl` queries the TV's HDR status during picture capture.
 - The helper runs `arecord` as root in both audio modes to read stereo 48 kHz S16_LE PCM from an identified Samsung playback dump. Before each recorder launch the helper reads card 0's ID and capture info (including `/proc/asound/card0/pcm5c/info`). On `sdpaudio` it accepts the exact label `pcm dump0 pcmdump0 codec-5` at device 5 or `pcm dump1 pcmdump1 codec-6` at device 6. The helper checks for the primary label at startup and before each recorder launch. When it observes that label, it ties the device to the current Linux boot and the registered sound device. If Samsung later replaces the primary label with exactly `id: 5` and an empty name, the helper checks that binding before reopening it. A conflicting name or a changed device invalidates the match. The helper uses `/usr/bin/stat` to read the sysfs and device-node identities. It keeps the verified binding in memory and saves it as a privileged extended attribute on `runtime/` when the filesystem supports it. The dump can return silence depending on the TV route. PCM is processed in memory. Only derived levels, byte counts, and lighting output are retained. Audio samples are never written to disk or sent to WLED.
 - The shard uses HTTP port 80 for `GET /json/info`, `GET /json/state` and `POST /json/state`. UDP output uses DDP port 4048 or WLED DNRGB port 21324.
 - The helper runs as root and reads the video plane through Samsung private libraries (`libvideo-capture`, `libvideoenhance`) plus vconf `memory/system/source_type`.
 - The helper is 32-bit-only. It refuses 64-bit runtimes before native pointer access. If startup fails, Vetro retries with backoff and gives up after five attempts until Start is pressed again.
+- If WLED is unavailable during startup, the shard retries validation with backoff. Capture stays disabled until validation succeeds. After five failed validation attempts, press Start to begin a new set of attempts.
 - The private 0700 `runtime/` directory contains `rate.txt`, `preview.b64` and `capture-heartbeat`. The shard refuses a symlink at that directory. Vetro renews the heartbeat every two seconds during capture. The helper exits when the heartbeat is removed or becomes more than eight seconds old, including after a Vetro crash. The shard folder contains `hdr-state`, `picture-recovery-until`, config, and the installed helper DLL and runtime manifests.
 
 ## Building the helper

@@ -505,8 +505,10 @@ internal static class WledAmbiPpi
         }
     }
     private static string statusDir;
+    private static DateTime futureHeartbeat;
+    private static long futureHeartbeatSeen;
 
-    internal static bool HasCaptureHeartbeat(string dir, DateTime? observedAt = null)
+    internal static bool HasCaptureHeartbeat(string dir, DateTime? observedAt = null, long? monotonicNow = null)
     {
         if (String.IsNullOrEmpty(dir)) return false;
         try
@@ -518,7 +520,17 @@ internal static class WledAmbiPpi
                 return false;
             DateTime updated = heartbeat.LastWriteTimeUtc;
             double age = ((observedAt ?? DateTime.UtcNow) - updated).TotalSeconds;
-            return age >= 0 && age <= 8;
+            if (age >= 0) return age <= 8;
+
+            // After a backward clock step, give the owner time to renew the
+            // heartbeat. An unchanged future timestamp still expires.
+            long now = monotonicNow ?? Stopwatch.GetTimestamp();
+            if (updated != futureHeartbeat)
+            {
+                futureHeartbeat = updated;
+                futureHeartbeatSeen = now;
+            }
+            return now - futureHeartbeatSeen <= 8L * Stopwatch.Frequency;
         }
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
