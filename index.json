@@ -3,6 +3,19 @@
   "version": 1,
   "plugins": [
     {
+      "id": "arc-fix",
+      "name": "ARC receiver fix",
+      "version": "0.1.0",
+      "author": "thalesv6",
+      "description": "Resets legacy HDMI ARC receivers stuck in \"Decoder Off\" when a movie starts Dolby Digital or DD+.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/arc-fix-0.1.0.vplugin",
+      "sha256": "23d709c961f134e4f5d940fdbf55b98da211b11b195dfdd0cf1625cd4bad46a9",
+      "size": 36373
+    },
+    {
       "id": "art-sql",
       "name": "Art SQL API",
       "version": "0.1.1",
@@ -44,13 +57,13 @@
     {
       "id": "home-assistant",
       "name": "Home Assistant",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": "andrearicci93",
       "description": "A Home Assistant card in Vetro's Control center for lights, switches, scenes and scripts. Talks only to the Home Assistant address you set (REST API).",
       "permissions": [],
-      "url": "dist/home-assistant-0.1.0.vplugin",
-      "sha256": "b6cc8eae731a3d2df052ec6c567986f98736e547962125de3a088111fb6fc3d0",
-      "size": 38242,
+      "url": "dist/home-assistant-0.1.1.vplugin",
+      "sha256": "0adb4e742b09d1e52de8c8a29a4f0fa47980bca0bab172a84710881f7ac5f08c",
+      "size": 38602,
       "controlCenter": {
         "label": "Home Assistant"
       }
@@ -58,26 +71,42 @@
     {
       "id": "keyboard",
       "name": "Keyboard & Remote",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "author": "abdoghanem2011",
-      "description": "Text input, live MJPEG/1080p screen preview, and full TV remote. Connects browser to TV port 8002 (WSS); streams via 127.0.0.1.",
+      "description": "Text input, live hardware/Wayland screen preview, and full TV remote. Connects browser to TV port 8002 (WSS); streams via 127.0.0.1.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/keyboard-1.1.0.vplugin",
-      "sha256": "7146f1297f23e0ab56ef9d158c4a73051fa9f0dfdd899640c179fa39f5ceb8c5",
-      "size": 195944
+      "url": "dist/keyboard-1.2.0.vplugin",
+      "sha256": "9397417506846cd19051f0517f5e7fc57a2a9c96768d356520c20249344731f5",
+      "size": 348673
+    },
+    {
+      "id": "match-alerts",
+      "name": "NEWS",
+      "version": "0.5.49",
+      "author": "mclaudiopt",
+      "description": "Sport (ESPN), weather (Open-Meteo), news (RSS/Google News) and civil-protection (IPMA/ANEPC) alerts on Samsung TVs via Notification Center.",
+      "permissions": [],
+      "url": "dist/match-alerts-0.5.49.vplugin",
+      "sha256": "c5a485a2be2685d9f86f541e9bb58da79a95ccd8107a53633ce3b202ab4d6665",
+      "size": 331281,
+      "controlCenter": {
+        "label": "NEWS"
+      }
     },
     {
       "id": "notification-center",
       "name": "Notification Center",
-      "version": "0.3.1",
+      "version": "0.6.1",
       "author": "mclaudiopt",
-      "description": "Show LAN notifications as native TV banners via a companion app. Talks to Vetro on 127.0.0.1:8099 and fetches a sender's image/wallpaper URL only if sent.",
-      "permissions": [],
-      "url": "dist/notification-center-0.3.1.vplugin",
-      "sha256": "4cce53854f29c856523c39c4309f2dbd80c6f5b62fdf8c01a9aa61676d47ee11",
-      "size": 333147
+      "description": "Native TV banners for notifications from any LAN device, with optional sounds. Runs one fixed paplay command; fetches a sender's image URL only if sent.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/notification-center-0.6.1.vplugin",
+      "sha256": "b5058d089b227c3aee55b39aca3857c6ba50a9b8e270de4e695a04b487bb1060",
+      "size": 369315
     },
     {
       "id": "prometheus",
@@ -198,15 +227,15 @@
     {
       "id": "youtube",
       "name": "Ad-free YouTube",
-      "version": "0.4.2",
+      "version": "0.4.4",
       "author": "andrearicci93",
       "description": "Samsung's own YouTube with ads blocked, Shorts hidden and sponsors skipped (TizenTube). Local proxy; fetches one pinned script from cdn.jsdelivr.net.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/youtube-0.4.2.vplugin",
-      "sha256": "8fedd4d490cd5b5517e22b835d97f58d8027d4c0512eb4aa3c8e97ed59ea58a0",
-      "size": 95441,
+      "url": "dist/youtube-0.4.4.vplugin",
+      "sha256": "bda4acdc010802ea0feadf9ded698d02a0dd6ebfe7057dcbd108a3a175b38204",
+      "size": 121177,
       "intercepts": [
         {
           "appId": "com.samsung.tv.cobalt-yt",
