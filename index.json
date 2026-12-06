@@ -201,15 +201,15 @@
     {
       "id": "vetro-home",
       "name": "Vetro Home",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "author": "itsjustdeepred",
       "description": "Home key screen: clock, weather (Open-Meteo or Home Assistant), HA values and cards, apps and inputs over wallpapers from GitHub. Needs its TV app.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/vetro-home-0.5.1.vplugin",
-      "sha256": "e7f92dc711223b68ea9f488fd62a761817d97710024cc28d3dbb0d2428abb253",
-      "size": 240341
+      "url": "dist/vetro-home-0.5.2.vplugin",
+      "sha256": "08f56af69ac2e6cd7f49184938429674d7069181e13ab275a33d263faf61e1d1",
+      "size": 242446
     },
     {
       "id": "vpn",

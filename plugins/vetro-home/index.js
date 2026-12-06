@@ -266,14 +266,24 @@ module.exports = function (ctx) {
             return { from: r.from, apps: out };
         });
     }
+    // Vetro's lists are written when the launcher is set up: an app uninstalled since stays in them, so a list entry
+    // whose app the TV no longer has is dropped (system entries, sys:, are kept; without the inventory, all are).
+    function installedOnly(list) {
+        return rawInventory().then(function (inv) {
+            var ids = {};
+            inv.forEach(function (a) { if (a && a.appId) ids[a.appId] = true; });
+            return list.filter(function (a) { return a.sys || ids[a.appId]; });
+        }, function () { return list; });
+    }
     function baseRow() {
         var rows = readTsv(APPS_TSV).filter(function (e) { return !/^(key|panel|source):/.test(e.target) && e.target.replace(/^sys:/, '') !== cfg.selfAppId && !/^custom$/.test(e.slug); });
-        if (rows.length) return Promise.resolve({ from: 'launcher', apps: rows.map(function (e) { return { slug: e.slug, label: e.label, appId: e.target.replace(/^sys:/, '') }; }) });
+        if (rows.length) return installedOnly(rows.map(function (e) { return { slug: e.slug, label: e.label, appId: e.target.replace(/^sys:/, ''), sys: /^sys:/.test(e.target) }; }))
+            .then(function (apps) { apps.forEach(function (a) { delete a.sys; }); return { from: 'launcher', apps: apps }; });
         return inventory().then(function (list) { return { from: 'inventory', apps: list }; });
     }
+    var SAMSUNG_STORE = 'org.volt.apps';
     function inventory() {
-        return request(vetro('/apps')).then(function (r) {
-            var d = jsonOf(r), apps = (d && d.apps) || [];
+        return rawInventory().then(function (apps) {
             return apps.filter(function (a) { return a && a.show === true && a.disabled !== true && APP_ID_RE.test(a.appId || '') && !/^vetrotvapp/.test(a.appId) && a.appId !== cfg.selfAppId && a.system !== true; })
                 .map(function (a) { return { slug: 'app-' + a.appId.replace(/[^A-Za-z0-9_.-]/g, ''), label: a.name || a.appId, appId: a.appId, inv: true }; })
                 .sort(function (a, b) { return a.label.localeCompare(b.label); });
@@ -281,8 +291,23 @@ module.exports = function (ctx) {
     }
     function allApps() {
         var rows = readTsv(ALLAPPS_TSV).filter(function (e) { return !/^(key|panel|source):/.test(e.target) && e.target.replace(/^sys:/, '') !== cfg.selfAppId; });
-        if (rows.length) return Promise.resolve(rows.map(function (e) { return { slug: e.slug, label: e.label, appId: e.target.replace(/^sys:/, '') }; }));
-        return inventory();
+        if (!rows.length) return inventory();
+        var listed = rows.map(function (e) { return { slug: e.slug, label: e.label, appId: e.target.replace(/^sys:/, ''), sys: /^sys:/.test(e.target) }; });
+        // Vetro writes its list when the launcher is set up: apps installed later come from its live inventory
+        return installedOnly(listed).then(function (l) {
+            // the same app listed twice (TV-Store is there as an app and as the launcher's own tile): once is enough
+            var once = {};
+            listed = l.filter(function (a) { delete a.sys; if (once[a.appId]) return false; once[a.appId] = true; return true; });
+            return inventory();
+        }).then(function (inv) {
+            var have = listed.map(function (a) { return a.appId; });
+            // Samsung's own store, which Vetro's list leaves out: it stays one OK away, to install from there too
+            var store = inv.filter(function (a) { return a.appId === SAMSUNG_STORE; })[0];
+            if (store && have.indexOf(SAMSUNG_STORE) < 0) { listed = listed.concat([{ slug: store.slug, label: 'Samsung Apps', appId: SAMSUNG_STORE, inv: true, keep: true }]); have.push(SAMSUNG_STORE); }
+            // only packages installed by the user (a ten-character package id), not Samsung's own helpers the list leaves out
+            var added = inv.filter(function (a) { return have.indexOf(a.appId) < 0 && /^[A-Za-z0-9]{10}\./.test(a.appId); });
+            return listed.concat(added).sort(function (a, b) { return a.label.localeCompare(b.label); });
+        }, function () { return listed; });
     }
     // Vetro's full inventory, kept for half a minute: it says which packages the TV lets go.
     var invRaw = null, invAt = 0;
@@ -311,7 +336,7 @@ module.exports = function (ctx) {
             var extra = r[1].apps.filter(function (a) { return isStockHome(a) && have.indexOf(a.slug) < 0; });
             var own = specials().filter(function (a) { return a.slug !== ALL_SLUG; }).map(function (a) { return { slug: a.slug, label: a.label, special: a.special, inHome: home.indexOf(a.slug) >= 0, removable: false }; });
             return own.concat(extra.concat(r[0]).map(function (a) {
-                return { slug: a.slug, label: a.label, inHome: home.indexOf(a.slug) >= 0, locked: isLocked(a) || undefined, removable: !!(r[2] && a.appId && removable(r[2], a.appId)) };
+                return { slug: a.slug, label: a.label, inHome: home.indexOf(a.slug) >= 0, locked: isLocked(a) || undefined, removable: !!(r[2] && a.appId && !a.keep && removable(r[2], a.appId)) };
             }));
         });
     }
