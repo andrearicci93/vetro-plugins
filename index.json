@@ -5,15 +5,15 @@
     {
       "id": "anynet",
       "name": "Anynet+ inputs",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "author": "sSpeaker",
       "description": "The TV's inputs as a Control center card (CEC devices, also behind a soundbar, and plain HDMI ports), plus an HDMI-CEC log and frame sender.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/anynet-0.8.0.vplugin",
-      "sha256": "61be5269ed07ae1e1a475ce561cb9866bc6f4290b8523791a739d261c1641f2c",
-      "size": 102448,
+      "url": "dist/anynet-0.8.1.vplugin",
+      "sha256": "93538113f1506e58d29e5d5393803dffdb7d3cbdbc4704cd9ec8bd4d337fbec3",
+      "size": 103350,
       "controlCenter": {
         "label": "Inputs"
       }

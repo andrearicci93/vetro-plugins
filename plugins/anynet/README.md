@@ -20,7 +20,7 @@ Vetro dashboard sets the card up and has an **HDMI-CEC log** and a **frame sende
 | a CEC device from the TV's list (`PlayStation 5`, `SHIELD`) | its HDMI port, or `active` when it is the active source | `ConnectToDevice(name)`: the TV sends `<Set Stream Path>`, the device wakes up and becomes the active source, a CEC-aware switch on the way follows, the TV changes to its input |
 | a remembered CEC device the TV does not list now (it slept through the TV's start) | `not seen` | the same; when the TV refuses and the fallback is on, the device's HDMI port is selected instead |
 | an HDMI port with something plugged in and no CEC device | its name, `active` when shown | the port's source key (`XF86DiscretHDMI<n>`), as Vetro does for inputs |
-| a device added by hand (a PC behind a CEC switch), with its physical address | its HDMI port | the source key of the address's HDMI port (skipped when the TV is on it already), then 2 s later `<Set Stream Path>` from the TV to the address, sent twice 1.5 s apart, so a switch or soundbar on the way selects that input |
+| a device added by hand (a PC behind a CEC switch), with its physical address | its HDMI port, or `active` after its OK while the TV stays on that port and no CEC device is active | the source key of the address's HDMI port (skipped when the TV is on it already), then 2 s later `<Set Stream Path>` from the TV to the address, sent twice 1.5 s apart, so a switch or soundbar on the way selects that input |
 | `TV` (option) | `active` when the tuner is shown | the TV source key |
 
 The card is read when the Control center opens (one `busctl` round on the TV, at most 2.5 s; an older list is shown with
@@ -37,7 +37,7 @@ then the input on each device on the way: `3.1.1.0` is HDMI 3, input 1 of the so
 behind it. The switch's numbers are the ones it uses in CEC, which are not always the ones printed on it; a CEC device
 on the same switch shows its own address in the log (`Report Physical Address`), and only the switch's digit differs.
 It works only when the switch follows `<Set Stream Path>`; one that ignores CEC stays where it is, and the row then only
-selects the TV's HDMI port. Such a device never becomes `active` on the card: without CEC the TV cannot tell.
+selects the TV's HDMI port. Without CEC the TV cannot tell when such a device is shown, so the card marks it `active` after its own OK, while the TV stays on that HDMI port and no CEC device has become the active source.
 
 **Limit:** the TV does not poll for CEC devices. It adds one when the device announces itself, so a device that slept
 through the TV's start is missing from its list (and from Samsung's own Anynet+ menu) until it speaks.
@@ -145,3 +145,5 @@ Shield and a PS5 behind an HDMI switch behind a Samsung soundbar on HDMI 3:
 - 0.8.0 on Vetro 0.7.5: a device added by hand on the page (a wrong address was refused with its reason), its row on the
   card next to the CEC devices, and OK from the page: the Shard pressed the HDMI key, then sent `0F:86:31:10`
   (`<Set Stream Path>` 3.1.1.0) twice, 1.5 s apart, both acknowledged by the micom.
+- 0.8.1, the TV on: OK on the PC row through the launcher's card route (`card-select`) answered `result ok`, the TV was
+  on HDMI 3 and the row read `active` while no CEC device was the active source.

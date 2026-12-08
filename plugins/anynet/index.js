@@ -205,6 +205,7 @@ module.exports = function (ctx) {
     var reading = null;        // shared in-flight read
     var rowAction = {};        // row id -> { kind: 'cec', name } | { kind: 'hdmi', port }
     var last = { at: 0, ok: null, note: '' };
+    var lastManual = null;     // key of the device added by hand that OK opened last
 
     var TOOL_DIR = ctx.dir + '/tool', DLL = TOOL_DIR + '/cecspy.dll';
     var LOG = ctx.dir + '/cec.log', KEEP = ctx.dir + '/cec.keepalive';
@@ -290,7 +291,10 @@ module.exports = function (ctx) {
             list.push({ key: k, kind: 'cec', name: d.name, type: d.type || '', port: d.port || null, active: false, present: false });
         });
         cfg.manual.forEach(function (m) {
-            list.push({ key: 'man:' + m.addr, kind: 'manual', name: m.name, type: 'Manual', port: physAddr(m.addr).port, addr: m.addr, active: false, present: true });
+            // Without CEC the TV cannot tell: active while the TV stays on the port it was opened on and no CEC device took over.
+            var port = physAddr(m.addr).port, key = 'man:' + m.addr;
+            list.push({ key: key, kind: 'manual', name: m.name, type: 'Manual', port: port, addr: m.addr,
+                active: lastManual === key && l.current === 12 + port && !l.active, present: true });
         });
         directPorts(l, cecPorts, cfg.unplugged).forEach(function (p) {
             list.push({ key: 'hdmi' + p.port, kind: 'hdmi', name: p.name, type: 'HDMI', port: p.port, active: l.current === p.sourceType, present: p.connected });
@@ -389,12 +393,14 @@ module.exports = function (ctx) {
                 return wait(RESEND_MS);
             }).then(function () {
                 sendFrame(frame);
+                lastManual = 'man:' + pa.text;
                 return done(true, label + ' (' + pa.text + ')');
             });
         }).catch(function (e) { return done(false, label, String(e.message || e).slice(0, 40)); });
     }
 
     function run(a) {
+        if (a.kind !== 'manual') lastManual = null;
         if (a.kind === 'hdmi') return openPort(a.port, a.name);
         if (a.kind === 'tv') return openTv();
         if (a.kind === 'manual') return openManual(a.addr, a.name);
@@ -768,6 +774,7 @@ module.exports = function (ctx) {
             if (sub === 'open' && req.method === 'POST') {
                 readJson(req).then(function (b) {
                     var key = typeof b.key === 'string' ? b.key : '';
+                    if (key.indexOf('man:') !== 0) lastManual = null;
                     var m = /^hdmi([1-4])$/.exec(key);
                     if (m) return openPort(+m[1], cfg.labels[key]);
                     if (key === 'tv') return openTv();
