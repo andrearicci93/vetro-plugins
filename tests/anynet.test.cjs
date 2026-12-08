@@ -91,3 +91,36 @@ test('remembered devices: the one learned or changed longest ago goes first', ()
     assert.ok(!kept['cec:dev0'] && !kept['cec:dev1'] && kept['cec:dev21']);
     assert.equal(internals.keepNewest({a: {at: 1}}, 20).a.at, 1);
 });
+
+test('a physical address typed by hand: TV port first, zeros only at the end', () => {
+    const {physAddr} = internals;
+    assert.deepEqual(physAddr('3.1.1.0'), {text: '3.1.1.0', bytes: [0x31, 0x10], port: 3});
+    assert.deepEqual(physAddr(' 3.1.1 '), {text: '3.1.1.0', bytes: [0x31, 0x10], port: 3});
+    assert.deepEqual(physAddr('3110'), {text: '3.1.1.0', bytes: [0x31, 0x10], port: 3});
+    assert.equal(physAddr('4').text, '4.0.0.0');
+    assert.equal(physAddr('3.f.2.0').text, '3.F.2.0');
+    for (const bad of ['', '0.1.0.0', '5.0.0.0', '3.0.1.0', '3.1.1.0.0', '3..1', 'a.b', '31100', null]) assert.equal(physAddr(bad), null, String(bad));
+});
+
+test('devices added by hand: named, one per address, at most eight', () => {
+    const {manualList} = internals;
+    assert.deepEqual(manualList([{name: ' PC ', addr: '3.1.1'}, {name: 'Again', addr: '3110'}, {name: '', addr: '2'}, {name: 'Bad', addr: '9'}, null]),
+        [{name: 'PC', addr: '3.1.1.0'}]);
+    const many = [];
+    for (let i = 1; i <= 12; i++) many.push({name: 'D' + i, addr: '1.' + i.toString(16)});
+    assert.equal(manualList(many).length, 8);
+    assert.deepEqual(manualList('nope'), []);
+});
+
+test('a device added by hand is a row of the card, with its HDMI port', async () => {
+    const factory = require(path.join(__dirname, '../plugins/anynet/index.js'));
+    let config = {manual: [{name: 'PC', addr: '3.1.1.0'}], remember: false};
+    const out = 'D\t0\tis 0 "PlayStation 5"\tis 0 "PLAYBACK_DEVICE1"\tii 0 3\nA\tis 0 ""\nC\tmemory/system/source_type, value = 15\n';
+    const shard = factory({id: 'anynet', dir: '/nonexistent', config: {get: () => config, set: c => { config = c; }},
+        execute: () => Promise.resolve({stdout: out})});
+    shard.start();
+    const card = await shard.card();
+    assert.deepEqual(card.rows.map(r => [r.label, r.value]), [['PlayStation 5', 'HDMI 3'], ['PC', 'HDMI 3']]);
+    assert.match(card.rows[1].id, /^man/);
+    shard.stop();
+});

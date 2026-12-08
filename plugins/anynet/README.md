@@ -2,7 +2,8 @@
 
 A Vetro Shard that puts the TV's inputs on a **Control center card** (Down on the launcher's apps row): the HDMI-CEC
 devices the TV knows (its Anynet+ list, also the ones behind a soundbar, a receiver or an HDMI switch) and the HDMI
-ports that have something plugged in but no CEC. OK on a row opens it the way Samsung's Anynet+ menu does. A page in the
+ports that have something plugged in but no CEC, plus sources without CEC behind a CEC switch that you add by hand
+with their physical address. OK on a row opens it the way Samsung's Anynet+ menu does. A page in the
 Vetro dashboard sets the card up and has an **HDMI-CEC log** and a **frame sender**.
 
 ## What it needs
@@ -19,6 +20,7 @@ Vetro dashboard sets the card up and has an **HDMI-CEC log** and a **frame sende
 | a CEC device from the TV's list (`PlayStation 5`, `SHIELD`) | its HDMI port, or `active` when it is the active source | `ConnectToDevice(name)`: the TV sends `<Set Stream Path>`, the device wakes up and becomes the active source, a CEC-aware switch on the way follows, the TV changes to its input |
 | a remembered CEC device the TV does not list now (it slept through the TV's start) | `not seen` | the same; when the TV refuses and the fallback is on, the device's HDMI port is selected instead |
 | an HDMI port with something plugged in and no CEC device | its name, `active` when shown | the port's source key (`XF86DiscretHDMI<n>`), as Vetro does for inputs |
+| a device added by hand (a PC behind a CEC switch), with its physical address | its HDMI port | the source key of the address's HDMI port (skipped when the TV is on it already), then 2 s later `<Set Stream Path>` from the TV to the address, sent twice 1.5 s apart, so a switch or soundbar on the way selects that input |
 | `TV` (option) | `active` when the tuner is shown | the TV source key |
 
 The card is read when the Control center opens (one `busctl` round on the TV, at most 2.5 s; an older list is shown with
@@ -29,6 +31,13 @@ a note if the TV is slow). It never turns anything off: every row only selects a
 remembering CEC devices (on by default, up to 20: the one learned or changed longest ago goes first; **Forget** removes
 one), and the HDMI-port fallback (on by default; behind a
 soundbar or a switch that port is the soundbar's, so a switch stays on its current input).
+
+**Devices without CEC** (the Shard's page, up to 8): a name and a physical address. The address is the TV's HDMI port,
+then the input on each device on the way: `3.1.1.0` is HDMI 3, input 1 of the soundbar there, input 1 of the switch
+behind it. The switch's numbers are the ones it uses in CEC, which are not always the ones printed on it; a CEC device
+on the same switch shows its own address in the log (`Report Physical Address`), and only the switch's digit differs.
+It works only when the switch follows `<Set Stream Path>`; one that ignores CEC stays where it is, and the row then only
+selects the TV's HDMI port. Such a device never becomes `active` on the card: without CEC the TV cannot tell.
 
 **Limit:** the TV does not poll for CEC devices. It adds one when the device announces itself, so a device that slept
 through the TV's start is missing from its list (and from Samsung's own Anynet+ menu) until it speaks.
@@ -102,7 +111,7 @@ runs, read only. No other host.
 ## Data it keeps
 
 In the Shard's folder on the TV: `config.json` (row names, hidden rows, order, options, the sniffer address, and the
-remembered CEC devices: name, type, HDMI port), `cec.log` (the log, cut at 2 MB), `cec.keepalive`, and `tool/cecspy.dll`
+remembered CEC devices: name, type, HDMI port; the devices added by hand: name, physical address), `cec.log` (the log, cut at 2 MB), `cec.keepalive`, and `tool/cecspy.dll`
 with its runtime config. Removing the Shard in Vetro deletes them.
 
 ## Tested
@@ -130,3 +139,9 @@ Shield and a PS5 behind an HDMI switch behind a Samsung soundbar on HDMI 3:
     detached after 16 s) each ended with `TracerPid` 0 on all 9 threads of `hdmicec-service`.
   - The card while the log ran: OK on the PS5 made the TV send `<Set Stream Path>`, and the PS5 was the active source
     0.34 s later.
+- 0.7.3 (the page only: Vetro's colours, panels and switches, POST bodies as `text/plain`) installed from a file on
+  Vetro 0.7.4: the page listed the inputs, **Save** kept the options, **Start log** / **Stop log** started and stopped
+  the helper; checked at 1280 px and at 390 px (no sideways scroll of the page), in dark and light mode.
+- 0.8.0 on Vetro 0.7.5: a device added by hand on the page (a wrong address was refused with its reason), its row on the
+  card next to the CEC devices, and OK from the page: the Shard pressed the HDMI key, then sent `0F:86:31:10`
+  (`<Set Stream Path>` 3.1.1.0) twice, 1.5 s apart, both acknowledged by the micom.
