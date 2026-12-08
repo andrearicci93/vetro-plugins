@@ -75,11 +75,11 @@ through the TV's start is missing from its list (and from Samsung's own Anynet+ 
 | `head -c 262144 /opt/usr/home/owner/apps_rw/com.samsung.tv.csfs/data/.sourceCache` (or `com.samsung.tv.home.media`) | read which HDMI ports have something plugged in, as Vetro does |
 | `vconftool get memory/system/source_type` | which input is shown |
 | `busctl … ConnectToDevice s <name>` | OK on a CEC row |
-| `/usr/bin/input_keyevent XF86DiscretHDMI<n>` / `XF86DiscretSourceTV` | OK on a port row or the TV row, and the fallback |
+| `/usr/bin/input_keyevent XF86DiscretHDMI<n>` / `XF86DiscretSourceTV` | OK on a port row, the TV row or a device added by hand, and the fallback |
 | `ps -eo args` | whether the log helper already runs |
 | `/usr/bin/dotnet cecspy.dll --check-platform`, then `setsid … /usr/bin/dotnet cecspy.dll spy 3600 <keepalive>` | start the log helper in the background (page **Start log**) |
 
-Writing a frame to `/dev/micom-cec` needs no command: Vetro's service opens the device itself.
+Writing a frame to `/dev/micom-cec` (the sender, and `<Set Stream Path>` for a device added by hand) needs no command: Vetro's service opens the device itself.
 
 ### The helper: cecspy
 
