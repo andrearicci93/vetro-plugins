@@ -37,6 +37,9 @@ var P = {
   audio: '<rect x="2" y="10" width="20" height="5" rx="2.5"/><path d="M6 12.5h.01M10 12.5h.01M14 12.5h.01M18 12.5h.01"/>',
   disc: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  speaker: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.8 7.8 0 0 1 0 10.8"/>',
+  headphones: '<path d="M4 17v-4a8 8 0 0 1 16 0v4"/><rect x="3.5" y="14" width="4" height="6.5" rx="1.5"/><rect x="16.5" y="14" width="4" height="6.5" rx="1.5"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   pc: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/>'
 };
 function devIcon(i) {
@@ -69,11 +72,13 @@ var T = {
     sure: function (n) { return 'Uninstall ' + n + '?'; }, yes: 'Uninstall', cancel: 'Cancel', moving: 'left / right to move · OK to keep it here · Back to cancel',
     added: function (n) { return n + ' added to Home'; }, removed: function (n) { return n + ' removed from Home'; }, removing: function (n) { return 'Uninstalling ' + n + '…'; },
     gone: function (n) { return n + ' uninstalled'; }, failed: 'It did not work: ',
+    audio: 'Audio', aTitle: 'Sound output', aOut: { tv: 'TV speakers', arc: 'Soundbar / receiver (HDMI ARC)', tvarc: 'TV + soundbar (HDMI)', opt: 'Optical', tvopt: 'TV + optical' }, aPaired: 'paired',
+    aHelp: '↑ ↓ choose · OK switches · Back closes', aRead: 'Asking the TV…', aSwitch: 'Switching…', aConn: function (n) { return 'Connecting to ' + n + '…'; }, aNo: 'The TV refused: ',
     settings: 'Settings', sHelp: '↑ ↓ choose · ← → change · Back closes',
     sMore: 'Home Assistant, the place and the entities: on the Home page inside Vetro', sDl: 'Downloading the wallpapers…',
-    S: { set: 'Wallpaper', drift: 'Slow drift', crossfade: 'Fade between times of day', darkening: 'Darkening', wsrc: 'Weather', unit: 'Units',
-      labels: 'Names under icons', live: 'TV tile', inputs: 'Inputs row', connectedOnly: 'Only connected inputs', ha: 'Home cards', idle: 'Dim after' },
-    V: { landscape: 'Landscape', abstract: 'Abstract', own: 'Your pictures', none: 'None', internet: 'Internet', ha: 'Home Assistant', off: 'Off',
+    S: { style: 'Style', set: 'Wallpaper', drift: 'Slow drift', crossfade: 'Fade between times of day', darkening: 'Darkening', wsrc: 'Weather', unit: 'Units',
+      labels: 'Names under icons', live: 'TV tile', audio: 'Audio tile', inputs: 'Inputs row', connectedOnly: 'Only connected inputs', ha: 'Home cards', idle: 'Dim after' },
+    V: { glass: 'Vetro', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Landscape', abstract: 'Abstract', own: 'Your pictures', none: 'None', internet: 'Internet', ha: 'Home Assistant', off: 'Off',
       yes: 'On', no: 'Off', never: 'Never', min: ' min' },
     allHelp: '<b>Hold OK</b> on an app to <b>add it to Home</b> or <b>uninstall it</b> (when the TV allows it); on Home, to <b>move</b> or <b>remove</b> it · <i></i> already on Home'
   },
@@ -90,11 +95,13 @@ var T = {
     sure: function (n) { return 'Disinstallare ' + n + '?'; }, yes: 'Disinstalla', cancel: 'Annulla', moving: 'sinistra / destra per spostare · OK per lasciarla qui · Indietro per annullare',
     added: function (n) { return n + ' aggiunta alla Home'; }, removed: function (n) { return n + ' tolta dalla Home'; }, removing: function (n) { return 'Disinstallo ' + n + '…'; },
     gone: function (n) { return n + ' disinstallata'; }, failed: 'Non è riuscito: ',
+    audio: 'Audio', aTitle: 'Uscita audio', aOut: { tv: 'Altoparlanti TV', arc: 'Soundbar / ricevitore (HDMI ARC)', tvarc: 'TV + soundbar (HDMI)', opt: 'Ottico', tvopt: 'TV + ottico' }, aPaired: 'accoppiato',
+    aHelp: '↑ ↓ scegli · OK cambia · Indietro chiude', aRead: 'Chiedo alla TV…', aSwitch: 'Cambio uscita…', aConn: function (n) { return 'Mi collego a ' + n + '…'; }, aNo: 'La TV ha rifiutato: ',
     settings: 'Impostazioni', sHelp: '↑ ↓ scegli · ← → cambia · Indietro chiude',
     sMore: 'Home Assistant, città ed entità: nella pagina Home dentro Vetro', sDl: 'Scarico gli sfondi…',
-    S: { set: 'Sfondo', drift: 'Movimento lento', crossfade: 'Dissolvenza tra le fasce', darkening: 'Oscuramento', wsrc: 'Meteo', unit: 'Unità',
-      labels: 'Nomi sotto le icone', live: 'Casella TV', inputs: 'Riga Ingressi', connectedOnly: 'Solo ingressi collegati', ha: 'Card Casa', idle: 'Riposo dopo' },
-    V: { landscape: 'Paesaggio', abstract: 'Astratto', own: 'Le tue foto', none: 'Nessuno', internet: 'Internet', ha: 'Home Assistant', off: 'Spento',
+    S: { style: 'Stile', set: 'Sfondo', drift: 'Movimento lento', crossfade: 'Dissolvenza tra le fasce', darkening: 'Oscuramento', wsrc: 'Meteo', unit: 'Unità',
+      labels: 'Nomi sotto le icone', live: 'Casella TV', audio: 'Casella Audio', inputs: 'Riga Ingressi', connectedOnly: 'Solo ingressi collegati', ha: 'Card Casa', idle: 'Riposo dopo' },
+    V: { glass: 'Vetro', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Paesaggio', abstract: 'Astratto', own: 'Le tue foto', none: 'Nessuno', internet: 'Internet', ha: 'Home Assistant', off: 'Spento',
       yes: 'Sì', no: 'No', never: 'Mai', min: ' min' },
     allHelp: '<b>Tieni premuto OK</b> su un\'app per <b>aggiungerla alla Home</b> o <b>disinstallarla</b> (se la TV lo permette); sulla Home, per <b>spostarla</b> o <b>toglierla</b> · <i></i> già nella Home'
   }  ,
@@ -111,11 +118,13 @@ var T = {
     sure: function (n) { return '¿Desinstalar ' + n + '?'; }, yes: 'Desinstalar', cancel: 'Cancelar', moving: 'izquierda / derecha para mover · OK para dejarla aquí · Atrás para cancelar',
     added: function (n) { return n + ' añadida a Inicio'; }, removed: function (n) { return n + ' quitada de Inicio'; }, removing: function (n) { return 'Desinstalando ' + n + '…'; },
     gone: function (n) { return n + ' desinstalada'; }, failed: 'No ha funcionado: ',
+    audio: 'Audio', aTitle: 'Salida de sonido', aOut: { tv: 'Altavoces del TV', arc: 'Barra de sonido / receptor (HDMI ARC)', tvarc: 'TV + barra de sonido (HDMI)', opt: 'Óptica', tvopt: 'TV + óptica' }, aPaired: 'emparejado',
+    aHelp: '↑ ↓ elegir · OK cambia · Atrás cierra', aRead: 'Preguntando al TV…', aSwitch: 'Cambiando…', aConn: function (n) { return 'Conectando con ' + n + '…'; }, aNo: 'El TV lo ha rechazado: ',
     settings: 'Ajustes', sHelp: '↑ ↓ elegir · ← → cambiar · Atrás cierra',
     sMore: 'Home Assistant, la ciudad y las entidades: en la página Home dentro de Vetro', sDl: 'Descargando los fondos…',
-    S: { set: 'Fondo', drift: 'Movimiento lento', crossfade: 'Fundido entre franjas', darkening: 'Oscurecimiento', wsrc: 'Tiempo', unit: 'Unidades',
-      labels: 'Nombres bajo los iconos', live: 'Casilla TV', inputs: 'Fila de entradas', connectedOnly: 'Solo entradas conectadas', ha: 'Tarjetas de casa', idle: 'Reposo tras' },
-    V: { landscape: 'Paisaje', abstract: 'Abstracto', own: 'Tus fotos', none: 'Ninguno', internet: 'Internet', ha: 'Home Assistant', off: 'Apagado',
+    S: { style: 'Estilo', set: 'Fondo', drift: 'Movimiento lento', crossfade: 'Fundido entre franjas', darkening: 'Oscurecimiento', wsrc: 'Tiempo', unit: 'Unidades',
+      labels: 'Nombres bajo los iconos', live: 'Casilla TV', audio: 'Casilla Audio', inputs: 'Fila de entradas', connectedOnly: 'Solo entradas conectadas', ha: 'Tarjetas de casa', idle: 'Reposo tras' },
+    V: { glass: 'Vetro', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Paisaje', abstract: 'Abstracto', own: 'Tus fotos', none: 'Ninguno', internet: 'Internet', ha: 'Home Assistant', off: 'Apagado',
       yes: 'Sí', no: 'No', never: 'Nunca', min: ' min' },
     allHelp: '<b>Mantén pulsado OK</b> en una app para <b>añadirla a Inicio</b> o <b>desinstalarla</b> (si la TV lo permite); en Inicio, para <b>moverla</b> o <b>quitarla</b> · <i></i> ya en Inicio'
   },
@@ -132,11 +141,13 @@ var T = {
     sure: function (n) { return 'Désinstaller ' + n + ' ?'; }, yes: 'Désinstaller', cancel: 'Annuler', moving: 'gauche / droite pour déplacer · OK pour la laisser ici · Retour pour annuler',
     added: function (n) { return n + ' ajoutée à l\'accueil'; }, removed: function (n) { return n + ' retirée de l\'accueil'; }, removing: function (n) { return 'Désinstallation de ' + n + '…'; },
     gone: function (n) { return n + ' désinstallée'; }, failed: 'Ça n\'a pas marché : ',
+    audio: 'Audio', aTitle: 'Sortie son', aOut: { tv: 'Haut-parleurs TV', arc: 'Barre de son / ampli (HDMI ARC)', tvarc: 'TV + barre de son (HDMI)', opt: 'Optique', tvopt: 'TV + optique' }, aPaired: 'appairé',
+    aHelp: '↑ ↓ choisir · OK change · Retour ferme', aRead: 'Je demande à la TV…', aSwitch: 'Changement…', aConn: function (n) { return 'Connexion à ' + n + '…'; }, aNo: 'La TV a refusé : ',
     settings: 'Réglages', sHelp: '↑ ↓ choisir · ← → modifier · Retour ferme',
     sMore: 'Home Assistant, la ville et les entités : sur la page Home dans Vetro', sDl: 'Téléchargement des fonds…',
-    S: { set: 'Fond d\'écran', drift: 'Mouvement lent', crossfade: 'Fondu entre les moments', darkening: 'Assombrissement', wsrc: 'Météo', unit: 'Unités',
-      labels: 'Noms sous les icônes', live: 'Case TV', inputs: 'Ligne Entrées', connectedOnly: 'Entrées connectées seulement', ha: 'Cartes maison', idle: 'Veille après' },
-    V: { landscape: 'Paysage', abstract: 'Abstrait', own: 'Vos photos', none: 'Aucun', internet: 'Internet', ha: 'Home Assistant', off: 'Désactivée',
+    S: { style: 'Style', set: 'Fond d\'écran', drift: 'Mouvement lent', crossfade: 'Fondu entre les moments', darkening: 'Assombrissement', wsrc: 'Météo', unit: 'Unités',
+      labels: 'Noms sous les icônes', live: 'Case TV', audio: 'Case Audio', inputs: 'Ligne Entrées', connectedOnly: 'Entrées connectées seulement', ha: 'Cartes maison', idle: 'Veille après' },
+    V: { glass: 'Vetro', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Paysage', abstract: 'Abstrait', own: 'Vos photos', none: 'Aucun', internet: 'Internet', ha: 'Home Assistant', off: 'Désactivée',
       yes: 'Oui', no: 'Non', never: 'Jamais', min: ' min' },
     allHelp: '<b>Maintenez OK</b> sur une appli pour l\'<b>ajouter à l\'accueil</b> ou la <b>désinstaller</b> (si la TV le permet) ; sur l\'accueil, pour la <b>déplacer</b> ou la <b>retirer</b> · <i></i> déjà sur l\'accueil'
   },
@@ -153,11 +164,13 @@ var T = {
     sure: function (n) { return 'Desinstalar ' + n + '?'; }, yes: 'Desinstalar', cancel: 'Cancelar', moving: 'esquerda / direita para mover · OK para a deixar aqui · Voltar para cancelar',
     added: function (n) { return n + ' adicionada ao Início'; }, removed: function (n) { return n + ' tirada do Início'; }, removing: function (n) { return 'A desinstalar ' + n + '…'; },
     gone: function (n) { return n + ' desinstalada'; }, failed: 'Não funcionou: ',
+    audio: 'Áudio', aTitle: 'Saída de som', aOut: { tv: 'Altifalantes da TV', arc: 'Barra de som / recetor (HDMI ARC)', tvarc: 'TV + barra de som (HDMI)', opt: 'Ótica', tvopt: 'TV + ótica' }, aPaired: 'emparelhado',
+    aHelp: '↑ ↓ escolher · OK muda · Voltar fecha', aRead: 'A perguntar à TV…', aSwitch: 'A mudar…', aConn: function (n) { return 'A ligar a ' + n + '…'; }, aNo: 'A TV recusou: ',
     settings: 'Definições', sHelp: '↑ ↓ escolher · ← → mudar · Voltar fecha',
     sMore: 'Home Assistant, a cidade e as entidades: na página Home dentro do Vetro', sDl: 'A transferir os fundos…',
-    S: { set: 'Fundo', drift: 'Movimento lento', crossfade: 'Transição entre períodos', darkening: 'Escurecimento', wsrc: 'Tempo', unit: 'Unidades',
-      labels: 'Nomes sob os ícones', live: 'Mosaico TV', inputs: 'Linha de entradas', connectedOnly: 'Só entradas ligadas', ha: 'Cartões da casa', idle: 'Repouso após' },
-    V: { landscape: 'Paisagem', abstract: 'Abstrato', own: 'As suas fotos', none: 'Nenhum', internet: 'Internet', ha: 'Home Assistant', off: 'Desligado',
+    S: { style: 'Estilo', set: 'Fundo', drift: 'Movimento lento', crossfade: 'Transição entre períodos', darkening: 'Escurecimento', wsrc: 'Tempo', unit: 'Unidades',
+      labels: 'Nomes sob os ícones', live: 'Mosaico TV', audio: 'Mosaico Áudio', inputs: 'Linha de entradas', connectedOnly: 'Só entradas ligadas', ha: 'Cartões da casa', idle: 'Repouso após' },
+    V: { glass: 'Vetro', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Paisagem', abstract: 'Abstrato', own: 'As suas fotos', none: 'Nenhum', internet: 'Internet', ha: 'Home Assistant', off: 'Desligado',
       yes: 'Sim', no: 'Não', never: 'Nunca', min: ' min' },
     allHelp: '<b>Mantenha OK premido</b> numa app para a <b>adicionar ao Início</b> ou <b>desinstalar</b> (se a TV o permitir); no Início, para a <b>mover</b> ou <b>tirar</b> · <i></i> já no Início'
   },
@@ -174,11 +187,13 @@ var T = {
     sure: function (n) { return n + ' deinstallieren?'; }, yes: 'Deinstallieren', cancel: 'Abbrechen', moving: 'links / rechts zum Verschieben · OK lässt sie hier · Zurück bricht ab',
     added: function (n) { return n + ' zum Home hinzugefügt'; }, removed: function (n) { return n + ' vom Home entfernt'; }, removing: function (n) { return n + ' wird deinstalliert…'; },
     gone: function (n) { return n + ' deinstalliert'; }, failed: 'Hat nicht geklappt: ',
+    audio: 'Audio', aTitle: 'Tonausgabe', aOut: { tv: 'TV-Lautsprecher', arc: 'Soundbar / Receiver (HDMI ARC)', tvarc: 'TV + Soundbar (HDMI)', opt: 'Optisch', tvopt: 'TV + optisch' }, aPaired: 'gekoppelt',
+    aHelp: '↑ ↓ wählen · OK wechselt · Zurück schließt', aRead: 'Frage den Fernseher…', aSwitch: 'Wechsle…', aConn: function (n) { return 'Verbinde mit ' + n + '…'; }, aNo: 'Der Fernseher hat abgelehnt: ',
     settings: 'Einstellungen', sHelp: '↑ ↓ wählen · ← → ändern · Zurück schließt',
     sMore: 'Home Assistant, Ort und Entitäten: auf der Home-Seite in Vetro', sDl: 'Hintergründe werden geladen…',
-    S: { set: 'Hintergrund', drift: 'Langsame Bewegung', crossfade: 'Überblenden der Tageszeiten', darkening: 'Abdunkeln', wsrc: 'Wetter', unit: 'Einheit',
-      labels: 'Namen unter Symbolen', live: 'TV-Kachel', inputs: 'Zeile Eingänge', connectedOnly: 'Nur verbundene Eingänge', ha: 'Smart-Home-Karten', idle: 'Ruhe nach' },
-    V: { landscape: 'Landschaft', abstract: 'Abstrakt', own: 'Eigene Bilder', none: 'Keiner', internet: 'Internet', ha: 'Home Assistant', off: 'Aus',
+    S: { style: 'Stil', set: 'Hintergrund', drift: 'Langsame Bewegung', crossfade: 'Überblenden der Tageszeiten', darkening: 'Abdunkeln', wsrc: 'Wetter', unit: 'Einheit',
+      labels: 'Namen unter Symbolen', live: 'TV-Kachel', audio: 'Audio-Kachel', inputs: 'Zeile Eingänge', connectedOnly: 'Nur verbundene Eingänge', ha: 'Smart-Home-Karten', idle: 'Ruhe nach' },
+    V: { glass: 'Vetro', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Landschaft', abstract: 'Abstrakt', own: 'Eigene Bilder', none: 'Keiner', internet: 'Internet', ha: 'Home Assistant', off: 'Aus',
       yes: 'Ein', no: 'Aus', never: 'Nie', min: ' Min.' },
     allHelp: '<b>OK gedrückt halten</b>: App <b>zum Home hinzufügen</b> oder <b>deinstallieren</b> (wenn der TV es erlaubt); auf dem Home <b>verschieben</b> oder <b>entfernen</b> · <i></i> schon auf dem Home'
   }
@@ -226,12 +241,14 @@ function tick() {
 }
 function renderWeather() {
   var w = S.ha && S.ha.weather;
-  if (!w || w.temp == null) { $('weather').className = ''; $('credit').textContent = ''; return; }
+  if (!w || w.temp == null) { $('weather').className = ''; $('wxMini').innerHTML = ''; $('credit').textContent = ''; return; }
   var c = [WXI[w.condition] || 'dot', L.wx[w.condition] || w.condition];
   $('wxIcon').innerHTML = icon(c[0], ' stroke-width="1.4"');
   $('wxTemp').textContent = String(Math.round(w.temp)) + '°';
   $('wxLine').innerHTML = (w.city ? esc(w.city) + '<i>·</i>' : '') + esc(c[1]);
   $('weather').className = 'on';
+  // the minimal look's one line under the date: icon, temperature and sky (no place: it is always the same one)
+  $('wxMini').innerHTML = icon(c[0], ' stroke-width="1.6"') + '<span>' + esc(String(Math.round(w.temp)) + '° · ' + c[1]) + '</span>';
   $('credit').textContent = w.credit ? L.weather + w.credit : '';
 }
 function renderInfo() {
@@ -274,15 +291,36 @@ setInterval(function () {
 
 // ---------- rows ----------
 // The All apps and Settings tiles travel in the app list, so they move like the apps do.
-function special(a) { return a.special === 'all' ? L.all : a.special === 'settings' ? L.settings : a.special === 'live' ? L.tv : null; }
+function special(a) { return a.special === 'all' ? L.all : a.special === 'settings' ? L.settings : a.special === 'live' ? L.tv : a.special === 'audio' ? L.audio : null; }
 function appTile(a, cls) {
-  var sp = a.special, ic = sp === 'all' ? icon('grid') : sp === 'settings' ? icon('gear', ' stroke-width="1.4"') : sp === 'live' ? icon('antenna', ' stroke-width="1.4"') : null;
-  return '<div class="tile app' + cls + '" data-slug="' + esc(a.slug) + '"' + (sp === 'all' ? ' data-all="1"' : sp === 'settings' ? ' data-set="1"' : '') + '>' +
+  var sp = a.special, ic = sp === 'all' ? icon('grid') : sp === 'settings' ? icon('gear', ' stroke-width="1.4"') : sp === 'live' ? icon('antenna', ' stroke-width="1.4"') : sp === 'audio' ? icon('speaker', ' stroke-width="1.4"') : null;
+  return '<div class="tile app' + cls + '" data-slug="' + esc(a.slug) + '"' + (sp === 'all' ? ' data-all="1"' : sp === 'settings' ? ' data-set="1"' : sp === 'audio' ? ' data-audio="1"' : '') + '>' +
     (ic ? '<div class="ic all">' + ic + '</div>' : '<div class="ic"><img src="/api/icon/' + encodeURIComponent(a.slug) + '"></div>') +
     '<div class="nm">' + esc(special(a) || a.label) + '</div></div>';
 }
+// The minimal look keeps one row: the apps, then the inputs as square tiles of their own.
+function srcTile(i) {
+  var off = i.family === 'hdmi' && i.connected !== true, cur = S.state.currentSource === i.sourceType;
+  return '<div class="tile app src' + (off ? ' off' : '') + (cur ? ' cur' : '') + '" data-src="' + i.sourceType + '"><div class="ic all">' + icon(devIcon(i), ' stroke-width="1.4"') + '</div>' +
+    '<div class="nm">' + esc(i.name || i.label) + '</div></div>';
+}
 function buildRows() {
-  var st = S.state, html = '', rows = [];
+  var st = S.state, html = '', rows = [], mini = st.style === 'minimal';
+  var restyled = S.mini !== undefined && S.mini !== mini;   // after a change of look the focus goes back to the apps
+  S.mini = mini;
+  if (mini) {
+    // the Home cards, when shown, sit just above the tiles (Up from the row)
+    if (st.haCards) { html += '<div class="row" data-r="ha"><h2>' + L.home + '<span id="hahint">' + L.hold + '</span></h2><div class="strip"><div class="track" id="hatrack"></div></div></div>'; rows.push('ha'); }
+    var tiles = (st.rows.apps ? st.apps.map(function (a) { return appTile(a, ''); }) : []).concat(st.rows.inputs ? st.inputs.map(srcTile) : []);
+    if (tiles.length) { html += '<div class="row" data-r="apps"><div class="strip"><div class="track">' + tiles.join('') + '</div></div></div>'; rows.push('apps'); }
+    var was = S.rows[S.focus.row];
+    $('rows').innerHTML = html;
+    afterRender($('rows'));
+    S.rows = rows;
+    S.focus.row = Math.max(0, !restyled && rows.indexOf(was) >= 0 ? rows.indexOf(was) : rows.indexOf('apps'));
+    renderCards();
+    return;
+  }
   if (st.rows.apps && st.apps.length) {
     var shown = st.appsShown, tot = st.appsTotal;
     html += '<div class="row" data-r="apps"><h2>' + L.apps + '<span>' + (tot > shown ? L.visible(shown, tot) : '') + '</span></h2><div class="strip"><div class="track">' +
@@ -312,6 +350,7 @@ function buildRows() {
   afterRender($('rows'));
   S.rows = rows;
   if (S.focus.row >= rows.length) S.focus.row = 0;
+  if (restyled && rows.indexOf('apps') >= 0) S.focus.row = rows.indexOf('apps');
   renderCards();
   paintFocus();
 }
@@ -350,10 +389,10 @@ function paintFocus() {
   if (S.adjusting) el.classList.add('adjusting');
   if (S.moving && rn0 === 'apps') el.classList.add('moving');
   // the Dock's swell: the neighbours grow a little with the focused icon
-  if (rn0 === 'apps') { if (list[idx - 1]) list[idx - 1].classList.add('near'); if (list[idx + 1]) list[idx + 1].classList.add('near'); }
+  if (rn0 === 'apps' && !document.body.classList.contains('minimal')) { if (list[idx - 1]) list[idx - 1].classList.add('near'); if (list[idx + 1]) list[idx + 1].classList.add('near'); }
   // keep the focused tile in view: the track slides so the tile sits within the stage's margins
   var track = el.parentNode, x = el.offsetLeft, w = el.offsetWidth, cur = -(parseFloat(track.dataset.x) || 0);
-  var left = 112, right = 1920 - 112, shift = cur;
+  var edge = document.body.classList.contains('minimal') ? 72 : 112, left = edge, right = 1920 - edge, shift = cur;
   if (x - shift + w > right) shift = x + w - right;
   if (x - shift < left) shift = x - left;
   shift = Math.max(0, shift);
@@ -386,11 +425,12 @@ function open(body) {
   veil();
   api('/api/open', body).catch(function (e) { $('veil').className = ''; toast(L.cant + e.message); });
 }
-function openApp(a) { return a.special === 'settings' ? openSettings() : open({ slug: a.slug }); }
+function openApp(a) { return a.special === 'settings' ? openSettings() : a.special === 'audio' ? openAudio() : open({ slug: a.slug }); }
 function activate() {
   var r = S.rows[S.focus.row], el = items(S.focus.row)[S.focus.idx[S.focus.row]];
   if (!el) return;
-  if (r === 'apps') { if (el.dataset.all) return openAll(); if (el.dataset.set) return openSettings(); return open({ slug: el.dataset.slug }); }
+  if (r === 'apps' && el.dataset.src) return open({ sourceType: parseInt(el.dataset.src, 10) });
+  if (r === 'apps') { if (el.dataset.all) return openAll(); if (el.dataset.set) return openSettings(); if (el.dataset.audio) return openAudio(); return open({ slug: el.dataset.slug }); }
   if (r === 'inputs') return open({ sourceType: parseInt(el.dataset.src, 10) });
   if (r === 'ha') {
     var c = S.ha && S.ha.cards && S.ha.cards[S.focus.idx[S.focus.row]];
@@ -551,6 +591,7 @@ function endMove(keep) {
 var IDLE = [0, 1, 2, 5, 10, 15, 30, 60];
 function settingRows() {
   var c = S.set.cfg, w = c.wallpaper, rows = [
+    { k: 'style', opts: c.styles, val: c.style },
     { k: 'set', opts: c.sets, val: w.set },
     { k: 'drift', bool: true, val: w.drift },
     { k: 'crossfade', bool: true, val: w.crossfade },
@@ -560,6 +601,7 @@ function settingRows() {
   if (c.weather.source !== 'off') rows.push({ k: 'unit', opts: ['c', 'f'], val: c.weather.unit, fmt: function (v) { return v === 'f' ? '°F' : '°C'; } });
   rows.push({ k: 'labels', bool: true, val: c.labels });
   rows.push({ k: 'live', bool: true, val: c.liveTile });
+  rows.push({ k: 'audio', bool: true, val: c.audioTile });
   rows.push({ k: 'inputs', bool: true, val: c.rows.inputs });
   if (c.rows.inputs) rows.push({ k: 'connectedOnly', bool: true, val: c.inputs.connectedOnly });
   if (c.hasCards) rows.push({ k: 'ha', bool: true, val: c.rows.ha });
@@ -580,6 +622,17 @@ function paintSettings() {
     return '<div class="si' + (i === S.set.idx ? ' focus' : '') + '"><span class="sk">' + L.S[r.k] + '</span><span class="sv">' +
       (n > 0 || r.bool ? '<b>‹</b>' : '<b class="no">‹</b>') + '<em>' + esc(showVal(r)) + '</em>' + (n < opts.length - 1 || r.bool ? '<b>›</b>' : '<b class="no">›</b>') + '</span></div>';
   }).join('') + '</div><p class="sh">' + (S.set.busy || L.sHelp) + '</p><p class="sm">' + L.sMore + '</p>';
+  keepInView($('sets').querySelector('.sl'), S.set.idx, S.set);
+}
+// a list longer than the pane scrolls so that the focused row stays in it
+// (the list is drawn again on every key, so where it was scrolled is kept on the panel's state)
+function keepInView(list, idx, st) {
+  var row = list && list.children[idx];
+  if (!row) return;
+  var top = row.offsetTop, h = list.clientHeight, y = st.scroll || 0;
+  if (top < y) y = top;
+  else if (top + row.offsetHeight > y + h) y = top + row.offsetHeight - h;
+  list.scrollTop = st.scroll = y;
 }
 var setTimer = null, setPatch = {};
 function changeSetting(dir) {
@@ -588,18 +641,20 @@ function changeSetting(dir) {
   if (r.bool) v = !r.val;
   else {
     var i = r.opts.indexOf(r.val), j = i + dir;
-    if (r.k === 'set' || r.k === 'wsrc' || r.k === 'unit') j = (j + r.opts.length) % r.opts.length;   // short lists go round
+    if (r.k === 'set' || r.k === 'style' || r.k === 'wsrc' || r.k === 'unit') j = (j + r.opts.length) % r.opts.length;   // short lists go round
     if (j < 0 || j >= r.opts.length) return;
     v = r.opts[j];
   }
   // the change shows at once on the panel and, where it can, on the Home behind it
   var P = setPatch;
-  if (r.k === 'set') { c.wallpaper.set = v; P.wallpaper = P.wallpaper || {}; P.wallpaper.set = v; }
+  if (r.k === 'style') { c.style = v; P.style = v; document.body.classList.toggle('minimal', v === 'minimal'); }
+  else if (r.k === 'set') { c.wallpaper.set = v; P.wallpaper = P.wallpaper || {}; P.wallpaper.set = v; }
   else if (r.k === 'drift' || r.k === 'crossfade') { c.wallpaper[r.k] = v; P.wallpaper = P.wallpaper || {}; P.wallpaper[r.k] = v; }
   else if (r.k === 'darkening') { c.darkening = v; P.darkening = v; $('shade').style.opacity = v / 100; }
   else if (r.k === 'wsrc' || r.k === 'unit') { c.weather[r.k === 'wsrc' ? 'source' : 'unit'] = v; P.weather = P.weather || {}; P.weather[r.k === 'wsrc' ? 'source' : 'unit'] = v; }
   else if (r.k === 'labels') { c.labels = v; P.labels = v; document.body.classList.toggle('nolabels', !v); }
   else if (r.k === 'live') { c.liveTile = v; P.liveTile = v; }
+  else if (r.k === 'audio') { c.audioTile = v; P.audioTile = v; }
   else if (r.k === 'inputs' || r.k === 'ha') { c.rows[r.k] = v; P.rows = P.rows || {}; P.rows[r.k] = v; }
   else if (r.k === 'connectedOnly') { c.inputs.connectedOnly = v; P.inputs = { connectedOnly: v }; }
   else if (r.k === 'idle') { c.idleMinutes = v; P.idleMinutes = v; }
@@ -615,6 +670,39 @@ function saveSettings() {
     S.slot = null;   // the wallpaper is read again
     return loadState().then(loadHa);
   }).catch(function (e) { if (S.set) { S.set.busy = L.failed + e.message; paintSettings(); } });
+}
+
+// ---------- sound output ----------
+// The panel opens at once and asks the TV (the helper takes a second or two); OK on a row sends the sound there.
+function audioName(o) { return o.kind === 'bt' || o.kind === 'other' ? o.name : L.aOut[o.kind]; }
+function openAudio() {
+  S.aud = { list: null, idx: 0, busy: L.aRead };
+  paintAudio(); $('sets').className = 'on';
+  api('/api/audio').then(function (d) { if (S.aud) gotAudio(d, true); })
+    .catch(function (e) { if (S.aud) { S.aud.busy = L.failed + e.message; paintAudio(); } });
+}
+function gotAudio(d, place) {
+  S.aud.list = d.outputs; S.aud.busy = d.result ? L.aNo + d.result : '';
+  if (place) { for (var i = 0; i < d.outputs.length; i++) if (d.outputs[i].active) { S.aud.idx = i; break; } }
+  paintAudio();
+}
+function closeAudio() { S.aud = null; $('sets').className = ''; paintFocus(); }
+function paintAudio() {
+  var A = S.aud, list = A.list || [];
+  A.idx = Math.max(0, Math.min(A.idx, list.length - 1));
+  $('sets').innerHTML = '<h1>' + L.aTitle + '</h1><div class="sl">' + list.map(function (o, i) {
+    return '<div class="si au' + (i === A.idx ? ' focus' : '') + (o.active ? ' on' : '') + '"><span class="sk">' + icon(o.kind === 'bt' ? 'headphones' : o.kind === 'tv' ? 'tv' : o.kind === 'other' ? 'speaker' : 'audio', ' stroke-width="1.6"') +
+      '<span>' + esc(audioName(o)) + (o.kind === 'bt' && !o.connected ? '<small>' + L.aPaired + '</small>' : '') + '</span></span><span class="ck">' + (o.active ? icon('check', ' stroke-width="2.2"') : '') + '</span></div>';
+  }).join('') + '</div><p class="sh">' + (A.busy || L.aHelp) + '</p>';
+  keepInView($('sets').querySelector('.sl'), A.idx, A);
+}
+function chooseAudio() {
+  var A = S.aud, o = A && A.list && A.list[A.idx];
+  if (!o || o.active || o.fixed || A.working) return;
+  A.working = true; A.busy = o.kind === 'bt' && !o.connected ? L.aConn(o.name) : L.aSwitch; paintAudio();
+  api('/api/audio', { id: o.id }).then(function (d) { if (S.aud) gotAudio(d, false); })
+    .catch(function (e) { if (S.aud) { S.aud.busy = L.failed + e.message; paintAudio(); } })
+    .then(function () { if (S.aud) S.aud.working = false; });
 }
 
 // ---------- keys ----------
@@ -637,6 +725,17 @@ document.addEventListener('keydown', function (e) {
   var k = e.keyCode;
   S.lastKey = Date.now();
   if (S.idle) { setIdle(false); e.preventDefault(); return; }
+  if (S.aud) {
+    e.preventDefault();
+    var na = S.aud.list ? S.aud.list.length : 0;
+    if (k === K.UP) S.aud.idx = Math.max(0, S.aud.idx - 1);
+    else if (k === K.DOWN) S.aud.idx = Math.min(na - 1, S.aud.idx + 1);
+    else if (k === K.OK) { if (!e.repeat && !okDown) chooseAudio(); return; }
+    else if (isBack(k)) return closeAudio();
+    else return;
+    if (S.aud.list) paintAudio();
+    return;
+  }
   if (S.set) {
     e.preventDefault();
     var nr = settingRows().length;
@@ -705,7 +804,7 @@ document.addEventListener('keyup', function (e) {
   clearTimeout(okTimer);
   okDown = 0;
   if (okLong) { okLong = false; return; }
-  if (S.menu || S.moving || S.set) return;
+  if (S.menu || S.moving || S.set || S.aud) return;
   if (S.all) { var a = S.all[S.allIdx]; closeAll(); if (a) openApp(a); return; }
   activate();
 });
@@ -715,10 +814,11 @@ function loadState() {
   return api('/api/state').then(function (d) {
     if (S.state && d.build && S.state.build && d.build !== S.state.build) { location.reload(); return; }
     var first = !S.state, st0 = S.state;
-    var sig = JSON.stringify([d.apps, d.inputs, d.currentSource, d.rows, d.labels, d.haCards]);
+    var sig = JSON.stringify([d.apps, d.inputs, d.currentSource, d.rows, d.labels, d.haCards, d.style]);
     if (S.moving && st0) d.apps = st0.apps;   // the row being arranged stays as the user has it
     S.state = d;
     document.body.classList.toggle('nolabels', !d.labels);
+    document.body.classList.toggle('minimal', d.style === 'minimal');
     if (!S.idle) $('shade').style.opacity = d.darkening / 100;
     if ((first || sig !== S.sig) && !S.moving && !(S.menu && S.menu.where === 'home')) { S.sig = sig; buildRows(); }
     tick();

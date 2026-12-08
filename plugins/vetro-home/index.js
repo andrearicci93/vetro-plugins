@@ -6,6 +6,7 @@
 //   GET  /wall/<slot>       the wallpaper of a slot  GET  /api/state         settings the page needs, apps, inputs
 //   GET  /api/icon/<slug>   an app's icon            POST /api/open          {slug} or {sourceType}
 //   GET  /api/ha            weather, values, cards   POST /api/ha/act        {entity, op: toggle|up|down}
+//   GET  /api/audio         the TV's sound outputs   POST /api/audio         {id}: where the sound goes
 // And inside Vetro (/plugins/vetro-home/api/<sub>, behind Vetro's own sign-in): ui, config, entities, test, values, geocode,
 // apps, icon, wallset, wall, upload.
 //
@@ -28,8 +29,18 @@ var ALLAPPS_TSV = path.join(SHARE, 'vetro-dock-allapps.tsv');
 var SLOTS = ['morning', 'afternoon', 'evening', 'night'];
 var WALL_SETS = {
     landscape: { base: 'https://raw.githubusercontent.com/rorygallagher2024/glasshouse-wallpapers/v2/', prefix: '' },
-    abstract: { base: 'https://raw.githubusercontent.com/rorygallagher2024/glasshouse-wallpapers/v2/', prefix: 'abstract/' }
+    abstract: { base: 'https://raw.githubusercontent.com/rorygallagher2024/glasshouse-wallpapers/v2/', prefix: 'abstract/' },
+    // four of the photos bundled with Hearth (github.com/rudra-avatar/Hearth, MIT; the photos marked public domain by its
+    // maintainer), kept in this repository (wallpapers/hearth) and checked against hashes fixed here
+    hearth: { base: 'https://raw.githubusercontent.com/itsjustdeepred/vetro-home/main/wallpapers/hearth/', files: {
+        morning: ['morning.jpg', '76a17bcb68d7265c325b58830062377a7035810263cf596458b60a6cb7746a58'],
+        afternoon: ['afternoon.jpg', '21cdbe7047d8b7d9a1f011910e9dd80c84a18bba9f896217a7f2be06a782d284'],
+        evening: ['evening.jpg', '9b515ee95360f2783b51742439fd15bc6602847b873b48e20aa8b83645fa2132'],
+        night: ['night.jpg', 'bc84ec8e7fcac9efe51d276e00bd0ea8316ee35269ee1ca90a937fcb90205189'] } }
 };
+// the Home's look: 'glass' (clock and weather large, frosted tiles, rows in the middle) or 'minimal' (a small clock with one
+// weather line, one row of square tiles along the bottom with the inputs at its end; at rest only the clock, in the middle)
+var STYLES = ['glass', 'minimal'];
 
 // Open-Meteo's addresses; the local preview points them at a stand-in.
 var METEO = process.env.VETRO_HOME_METEO || 'https://api.open-meteo.com';
@@ -48,8 +59,13 @@ var DEFAULTS = {
     rows: { apps: true, inputs: true, ha: false },
     inputs: { connectedOnly: true, hideTv: false },
     labels: true,
+    style: 'glass',
     // a TV tile in the app row that opens live TV, there even when the inputs row is shown
     liveTile: true,
+    // an Audio tile in the app row: TV speakers, a soundbar on HDMI (ARC), both, optical, paired Bluetooth
+    audioTile: true,
+    // the numbers this TV uses for "TV + soundbar" and "TV + optical" (two per firmware family), learnt when seen
+    audio: { tvArc: 8, tvOptical: 9 },
     hidden: [],
     // the Home row as arranged on the TV: its order, and apps added to it from All apps
     order: [],
@@ -133,7 +149,14 @@ function cleanConfig(p, old) {
     if (p.rows) ['apps', 'inputs', 'ha'].forEach(function (k) { if (typeof p.rows[k] === 'boolean') c.rows[k] = p.rows[k]; });
     if (p.inputs) ['connectedOnly', 'hideTv'].forEach(function (k) { if (typeof p.inputs[k] === 'boolean') c.inputs[k] = p.inputs[k]; });
     if (typeof p.labels === 'boolean') c.labels = p.labels;
+    if (STYLES.indexOf(p.style) >= 0) c.style = p.style;
     if (typeof p.liveTile === 'boolean') c.liveTile = p.liveTile;
+    if (typeof p.audioTile === 'boolean') c.audioTile = p.audioTile;
+    if (p.audio) {
+        c.audio = { tvArc: c.audio && c.audio.tvArc || 8, tvOptical: c.audio && c.audio.tvOptical || 9 };
+        if (p.audio.tvArc === 8 || p.audio.tvArc === 17) c.audio.tvArc = p.audio.tvArc;
+        if (p.audio.tvOptical === 9 || p.audio.tvOptical === 18) c.audio.tvOptical = p.audio.tvOptical;
+    }
     if (Array.isArray(p.hidden)) c.hidden = p.hidden.filter(function (s) { return SLUG_RE.test(s); }).slice(0, 100);
     if (Array.isArray(p.order)) c.order = p.order.filter(function (s, i, a) { return SLUG_RE.test(s) && a.indexOf(s) === i; }).slice(0, 200);
     if (Array.isArray(p.added)) c.added = p.added.filter(function (s, i, a) { return SLUG_RE.test(s) && a.indexOf(s) === i; }).slice(0, 100);
@@ -236,10 +259,11 @@ module.exports = function (ctx) {
     // launcher's own pills (key:, panel:) are left out: inputs have their own row. Without the list, the installed apps.
     function appRow() { return baseRow().then(arrange).then(lockTag); }
     // The Home row as the TV shows it: the All apps and Settings tiles are entries of the row too, first unless moved.
-    var ALL_SLUG = 'vh-all', SET_SLUG = 'vh-settings', LIVE_SLUG = 'vh-live';
+    var ALL_SLUG = 'vh-all', SET_SLUG = 'vh-settings', LIVE_SLUG = 'vh-live', AUDIO_SLUG = 'vh-audio';
     function specials() {
         return [{ slug: ALL_SLUG, label: 'All apps', special: 'all' }, { slug: SET_SLUG, label: 'Settings', special: 'settings' }]
-            .concat(cfg.liveTile ? [{ slug: LIVE_SLUG, label: 'TV', special: 'live' }] : []);
+            .concat(cfg.liveTile ? [{ slug: LIVE_SLUG, label: 'TV', special: 'live' }] : [])
+            .concat(cfg.audioTile ? [{ slug: AUDIO_SLUG, label: 'Audio', special: 'audio' }] : []);
     }
     function homeRow() {
         return baseRow().then(function (r) {
@@ -366,7 +390,7 @@ module.exports = function (ctx) {
                 return { ok: true };
             });
         }
-        if (p.op === 'add' && (slug === SET_SLUG || slug === LIVE_SLUG)) {
+        if (p.op === 'add' && (slug === SET_SLUG || slug === LIVE_SLUG || slug === AUDIO_SLUG)) {
             save(cleanConfig({ hidden: keepOnly(c.hidden, slug) }, cfg));
             return Promise.resolve({ ok: true });
         }
@@ -400,16 +424,100 @@ module.exports = function (ctx) {
             });
         });
     }
+    // --- sound output ---
+    // Where the TV's sound goes is Samsung's speaker selection (0 TV speakers, 1 optical, 2 receiver on HDMI, 5 Bluetooth, 8/17
+    // TV + receiver, 9/18 TV + optical...). Node cannot make that call, so a small .NET helper does, run as root with the TV's own
+    // dotnet: the same calls Vetro's launcher makes for its Audio output card. The helper travels in the bundle as base64 text
+    // (helper/, built by scripts/build.sh) and is written next to the wallpapers the first time it is needed.
+    var AUDIO_DIR = path.join(DATA, 'bin'), AUDIO_DLL = path.join(AUDIO_DIR, 'vh-audio.dll');
+    var AUDIO_RUN = 'HOME=/home/owner XDG_RUNTIME_DIR=/run DOTNET_EnableDiagnostics=0 /usr/bin/dotnet ' + shq(AUDIO_DLL);
+    var EXTERNAL = { 1: 'opt', 2: 'arc', 3: 'Sound Share', 4: 'Wi-Fi speaker', 8: 'tvarc', 9: 'tvopt', 10: 'TV + Wi-Fi speaker', 11: 'opt', 12: 'arc',
+        13: 'Headphones', 14: 'Line out', 15: 'USB headset', 16: 'TV + Wi-Fi speaker', 17: 'tvarc', 18: 'tvopt', 19: 'Auracast' };
+    var audioReady = null, audioCache = null, audioAt = 0, audioJob = Promise.resolve();
+    function shq(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+    function audioInstall() {
+        if (audioReady) return audioReady;
+        var h = JSON.parse(fs.readFileSync(file('audio-helper.json'), 'utf8'));
+        var sum = 'sha256sum vh-audio.dll 2>/dev/null | cut -c1-64';
+        audioReady = exec('mkdir -p ' + shq(AUDIO_DIR) + ' && cd ' + shq(AUDIO_DIR) + ' && if [ "$(' + sum + ')" != "' + h.sha256 + '" ]; then ' +
+            'echo ' + h.runtimeconfig + ' | base64 -d > vh-audio.runtimeconfig.json && echo ' + h.dll + ' | base64 -d > vh-audio.dll.new && mv -f vh-audio.dll.new vh-audio.dll; fi; ' + sum, 20000)
+            .then(function (r) { if (String(r && r.stdout || '').trim() !== h.sha256) throw new Error('The audio helper did not install'); });
+        audioReady.catch(function () { audioReady = null; });
+        return audioReady;
+    }
+    // S|selection  O|optical port  D|address|major class|connected|name  R|result of a set  C|result of a connect  E|an error
+    function parseAudio(text) {
+        var st = { selection: -1, optical: false, devices: [], result: null, error: null };
+        String(text || '').split('\n').forEach(function (l) {
+            var f = l.trim().split('|');
+            if (f[0] === 'S') st.selection = parseInt(f[1], 10);
+            else if (f[0] === 'O') st.optical = f[1] === '1';
+            else if (f[0] === 'D' && f.length >= 5) st.devices.push({ address: f[1], major: parseInt(f[2], 10), connected: f[3] === '1', name: f.slice(4).join('|') || f[1] });
+            else if (f[0] === 'R' || f[0] === 'C') { var n = parseInt(f[1], 10); if (n !== 0) st.result = (f[0] === 'C' ? 'connect ' : 'set ') + n; }
+            else if (f[0] === 'E' && !st.error) st.error = f.slice(1).join('|');
+        });
+        if (isNaN(st.selection)) st.selection = -1;
+        return st;
+    }
+    function audioRun(args) {
+        var job = audioJob.then(function () { return audioInstall(); }).then(function () { return exec(AUDIO_RUN + ' ' + args, 30000); }).then(function (r) {
+            var st = parseAudio(r && r.stdout);
+            if (st.selection < 0 && !st.devices.length) throw new Error(st.error || 'The TV did not say where its sound goes');
+            // the numbers this firmware uses for the combined outputs, so that choosing them again sends the same one
+            var s = st.selection, a = cfg.audio || {};
+            if ((s === 8 || s === 17) && a.tvArc !== s) save(cleanConfig({ audio: { tvArc: s } }, cfg));
+            if ((s === 9 || s === 18) && a.tvOptical !== s) save(cleanConfig({ audio: { tvOptical: s } }, cfg));
+            audioCache = st; audioAt = Date.now();
+            return st;
+        });
+        audioJob = job.catch(function () {});
+        return job;
+    }
+    function audioOutputs(st) {
+        var s = st.selection, a = cfg.audio || {}, kind = EXTERNAL[s], rows = [];
+        var bt = st.devices.filter(function (d) { return d.major === 4 || d.major === 0; }).sort(function (x, y) {
+            return x.connected !== y.connected ? (x.connected ? -1 : 1) : x.name.localeCompare(y.name);
+        });
+        var onBt = s === 5 || s === 6 || (s < 0 && bt.some(function (d) { return d.connected; }));
+        rows.push({ id: '0', kind: 'tv', active: s === 0 });
+        rows.push({ id: '2', kind: 'arc', active: kind === 'arc' });
+        rows.push({ id: String(a.tvArc || 8), kind: 'tvarc', active: kind === 'tvarc' });
+        if (st.optical || kind === 'opt' || kind === 'tvopt') {
+            rows.push({ id: '1', kind: 'opt', active: kind === 'opt' });
+            rows.push({ id: String(a.tvOptical || 9), kind: 'tvopt', active: kind === 'tvopt' });
+        }
+        // an output this list does not offer (Sound Share, a Wi-Fi speaker...): shown while it plays, not offered again
+        if (kind && ['arc', 'tvarc', 'opt', 'tvopt'].indexOf(kind) < 0) rows.push({ id: 'x', kind: 'other', name: kind, active: true, fixed: true });
+        var first = true;
+        bt.forEach(function (d) {
+            rows.push({ id: 'bt:' + d.address, kind: 'bt', name: d.name, connected: d.connected, active: onBt && d.connected && first });
+            if (d.connected) first = false;
+        });
+        return { selection: s, outputs: rows, result: st.result };
+    }
+    function audioState(fresh) {
+        if (!fresh && audioCache && Date.now() - audioAt < 10000) return Promise.resolve(audioOutputs(audioCache));
+        return audioRun('state').then(audioOutputs);
+    }
+    function setAudio(id) {
+        var m;
+        id = String(id || '');
+        if (/^\d{1,2}$/.test(id) && [0, 1, 2, 8, 9, 11, 12, 14, 17, 18].indexOf(+id) >= 0) return audioRun('set ' + id).then(audioOutputs);
+        if ((m = /^bt:((?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})$/.exec(id))) return audioRun('bt ' + m[1]).then(audioOutputs);
+        return Promise.reject(new Error('Unknown output'));
+    }
+
     // The quick settings on the TV itself: only what a remote can change in a second. The address, the token, the place
     // and the entities stay on the page inside Vetro.
     function tvSettings() {
         return {
             wallpaper: { set: cfg.wallpaper.set, drift: cfg.wallpaper.drift, crossfade: cfg.wallpaper.crossfade },
-            sets: ['landscape', 'abstract'].concat(ownWalls().length ? ['own'] : []).concat(['none']),
+            style: cfg.style, styles: STYLES,
+            sets: ['landscape', 'abstract', 'hearth'].concat(ownWalls().length ? ['own'] : []).concat(['none']),
             darkening: cfg.darkening, idleMinutes: cfg.idleMinutes, labels: cfg.labels,
             weather: { source: cfg.weather.source, unit: cfg.weather.unit },
             weatherSources: ['internet'].concat(cfg.weather.entity && cfg.ha.token ? ['ha'] : []).concat(['off']),
-            rows: { inputs: cfg.rows.inputs, ha: cfg.rows.ha }, hasCards: cfg.cards.length > 0 && !!cfg.ha.token, liveTile: cfg.liveTile,
+            rows: { inputs: cfg.rows.inputs, ha: cfg.rows.ha }, hasCards: cfg.cards.length > 0 && !!cfg.ha.token, liveTile: cfg.liveTile, audioTile: cfg.audioTile,
             inputs: { connectedOnly: cfg.inputs.connectedOnly }
         };
     }
@@ -419,7 +527,9 @@ module.exports = function (ctx) {
         if (p.darkening !== undefined) q.darkening = p.darkening;
         if (p.idleMinutes !== undefined) q.idleMinutes = p.idleMinutes;
         if (typeof p.labels === 'boolean') q.labels = p.labels;
+        if (typeof p.style === 'string') q.style = p.style;
         if (typeof p.liveTile === 'boolean') q.liveTile = p.liveTile;
+        if (typeof p.audioTile === 'boolean') q.audioTile = p.audioTile;
         if (p.weather) q.weather = { source: p.weather.source, unit: p.weather.unit };
         if (p.rows) q.rows = { inputs: p.rows.inputs, ha: p.rows.ha };      // the apps row stays: these settings live on it
         if (p.inputs) q.inputs = { connectedOnly: p.inputs.connectedOnly };
@@ -504,9 +614,56 @@ module.exports = function (ctx) {
                 return r;
             });
         }).then(function (r) {
-            if (!r || r.status !== 200) return send(res, 404, 'text/plain', 'no icon');
-            send(res, 200, r.headers['content-type'] || 'image/png', r.body, { 'cache-control': 'private, max-age=600' });
+            if (r && r.status === 200) return send(res, 200, r.headers['content-type'] || 'image/png', r.body, { 'cache-control': 'private, max-age=600' });
+            return findEntry(slug).then(function (e) { return e ? ownIcon(String(e.target || '').replace(/^sys:/, '')) : null; }).then(function (png) {
+                if (!png) return send(res, 404, 'text/plain', 'no icon');
+                send(res, 200, png[0] === 0xff ? 'image/jpeg' : 'image/png', png, { 'cache-control': 'private, max-age=600' });
+            });
         }).catch(function () { send(res, 404, 'text/plain', 'no icon'); });
+    }
+    // An icon Vetro does not hand over: Vetro reads only the icon the TV registered, up to 256 KB, and some web apps register a
+    // big 16:9 picture first (TizenTube: icon_16b9.png, 318 KB, before its square icon.png). The icons the app's config.xml
+    // lists are read here instead, the square one first, and kept in share/vetro-home/icons.
+    var ICONS_DIR = path.join(DATA, 'icons'), ownIcons = {};
+    function pngSize(hex) {
+        if (/^89504e470d0a1a0a/.test(hex) && hex.length >= 48) return { w: parseInt(hex.slice(32, 40), 16), h: parseInt(hex.slice(40, 48), 16) };
+        return /^ffd8/.test(hex) ? { w: 0, h: 0 } : null;
+    }
+    function ownIcon(appId) {
+        if (!APP_ID_RE.test(appId)) return Promise.resolve(null);
+        if (ownIcons[appId] !== undefined) return Promise.resolve(ownIcons[appId]);
+        var cached = path.join(ICONS_DIR, appId + '.img');
+        try { return Promise.resolve(ownIcons[appId] = fs.readFileSync(cached)); } catch (x) { /* not read yet */ }
+        return rawInventory().then(function (inv) {
+            var row = inv.filter(function (a) { return a && a.appId === appId; })[0];
+            if (!row) return null;
+            var pkg = String(row.packageId || appId.split('.')[0]), reg = String(row.iconPath || '');
+            if (!APP_ID_RE.test(pkg)) return null;
+            if (!/^\/[A-Za-z0-9_.\/-]+$/.test(reg) || reg.split('/').indexOf('..') >= 0) reg = '';
+            var list = 'for d in /opt/usr/globalapps/' + pkg + '/res/wgt /opt/usr/apps/' + pkg + '/res/wgt; do [ -f "$d/config.xml" ] || continue; ' +
+                'for f in $(sed -n \'/<icon /{s/.*src="//;s/".*//;p;}\' "$d/config.xml"); do case "$f" in *..*|*[!-A-Za-z0-9_./]*) continue;; esac; echo "$d/$f"; done; done' +
+                (reg ? '; echo ' + shq(reg) : '');
+            var probe = '(' + list + ') | while read -r p; do [ -f "$p" ] && echo "F|$p|$(stat -c %s "$p")|$(head -c 24 "$p" | od -An -v -tx1 -w24 | tr -d \' \\n\')"; done; true';
+            return exec(probe, 10000).then(function (r) {
+                var best = null;
+                String(r && r.stdout || '').split('\n').forEach(function (l) {
+                    var f = l.trim().split('|');
+                    if (f[0] !== 'F' || f.length < 4) return;
+                    var size = parseInt(f[2], 10), dim = pngSize(f[3]);
+                    if (!dim || !(size > 0) || size > 1048576) return;
+                    // square first, then the smaller file
+                    var score = (dim.w && dim.w === dim.h ? 0 : 1) * 1e8 + size;
+                    if (!best || score < best.score) best = { path: f[1], score: score };
+                });
+                if (!best) return null;
+                return exec('base64 ' + shq(best.path), 10000).then(function (r2) {
+                    var img = Buffer.from(String(r2 && r2.stdout || '').replace(/\s+/g, ''), 'base64');
+                    if (!pngSize(img.slice(0, 24).toString('hex'))) return null;
+                    try { mkdirs(ICONS_DIR); fs.writeFileSync(cached, img); } catch (x) { /* kept in memory only */ }
+                    return img;
+                });
+            });
+        }).then(function (img) { ownIcons[appId] = img || null; return img; }, function () { return null; });
     }
 
     // --- Home Assistant ---
@@ -721,17 +878,22 @@ module.exports = function (ctx) {
         if (!set) return Promise.reject(new Error('Unknown set'));
         if (wallJob) return wallJob;
         mkdirs(WALLS);
-        wallJob = request(set.base + 'SHA256SUMS', { timeout: 15000 }).then(function (r) {
+        // a set either names its files with their hashes, or publishes a SHA256SUMS list next to them
+        var sumsJob = set.files ? Promise.resolve(null) : request(set.base + 'SHA256SUMS', { timeout: 15000 }).then(function (r) {
             if (r.status !== 200) throw new Error('Checksums not found (' + r.status + ')');
             var sums = {};
             r.body.toString('utf8').split('\n').forEach(function (l) { var m = /^([0-9a-f]{64})\s+\*?(\S+)$/.exec(l.trim()); if (m) sums[m[2]] = m[1]; });
+            return sums;
+        });
+        wallJob = sumsJob.then(function (sums) {
+            if (!sums) { sums = {}; SLOTS.forEach(function (sl) { sums[set.files[sl][0]] = set.files[sl][1]; }); }
             return SLOTS.reduce(function (p, slot) {
                 return p.then(function () {
-                    var rel = set.prefix + slot + '.jpg';
+                    var rel = set.files ? set.files[slot][0] : set.prefix + slot + '.jpg';
                     return request(set.base + rel, { timeout: 30000, max: 8388608 }).then(function (img) {
                         if (img.status !== 200) throw new Error(rel + ': ' + img.status);
                         var sha = crypto.createHash('sha256').update(img.body).digest('hex');
-                        if (sums[rel] && sums[rel] !== sha) throw new Error(rel + ': checksum does not match');
+                        if ((set.files || sums[rel]) && sums[rel] !== sha) throw new Error(rel + ': checksum does not match');
                         fs.writeFileSync(path.join(WALLS, name + '-' + slot + '.jpg'), img.body);
                     });
                 });
@@ -756,7 +918,7 @@ module.exports = function (ctx) {
         return Promise.all([cfg.rows.apps ? homeRow() : Promise.resolve({ apps: [] }), cfg.rows.inputs ? inputs() : Promise.resolve({ items: [], current: null })]).then(function (r) {
             var hidden = cfg.hidden || [];
             return {
-                build: BUILD, labels: cfg.labels, rows: cfg.rows, darkening: cfg.darkening, idleMinutes: cfg.idleMinutes,
+                build: BUILD, labels: cfg.labels, style: cfg.style, rows: cfg.rows, darkening: cfg.darkening, idleMinutes: cfg.idleMinutes,
                 wallpaper: { drift: cfg.wallpaper.drift, crossfade: cfg.wallpaper.crossfade, versions: wallVersions() },
                 apps: r[0].apps.filter(shownIn(hidden)), appsFrom: r[0].from || null,
                 appsShown: r[0].apps.filter(function (a) { return !a.special && shownIn(hidden)(a); }).length, appsTotal: r[0].apps.filter(function (a) { return !a.special; }).length,
@@ -816,6 +978,12 @@ module.exports = function (ctx) {
             if (!SLUG_RE.test((p && p.slug) || '')) return json(res, { ok: false, error: 'No app' }, 400);
             req.setTimeout(240000);   // removing a package can take a minute or more
             uninstall(p.slug).then(function (d) { json(res, d); }, function (x) { json(res, { ok: false, error: x.message }, 409); });
+        });
+        if (req.method === 'GET' && url === '/api/audio') return audioState(/[?&]fresh=1/.test(req.url)).then(function (d) { json(res, d); }, function (e) { json(res, { error: e.message }, 503); });
+        if (req.method === 'POST' && url === '/api/audio') return readJson(req, 1024, function (e, p) {
+            if (e) return json(res, { error: e.message }, 400);
+            req.setTimeout(60000);
+            setAudio(p && p.id).then(function (d) { json(res, d); }, function (x) { json(res, { ok: false, error: x.message }, 409); });
         });
         if (req.method === 'POST' && url === '/api/ha/act') return readJson(req, 4096, function (e, p) {
             if (e) return json(res, { error: e.message }, 400);

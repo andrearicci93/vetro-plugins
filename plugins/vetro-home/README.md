@@ -33,6 +33,11 @@ package's process on 127.0.0.1 but does let it reach the TV's LAN address. A req
 - `app_launcher -s <appId>`: opens the app you picked on the Home (after `app_launcher -k <appId>` when Vetro's launcher
   list says that app must be closed first).
 - `app_launcher -s org.tizen.tv-viewer`: shows the picture after you pick an input, as Samsung's Home does.
+- `/usr/bin/dotnet …/vetro-home/bin/vh-audio.dll state|set <n>|bt <address>`: the Audio tile. A 9 KB .NET helper
+  (source in the repository's `helper/`, here as base64 in `audio-helper.json`, written once with `base64 -d` and checked
+  against its SHA-256) that reads and sets Samsung's speaker selection and lists or connects paired Bluetooth audio,
+  the calls Vetro's launcher makes for its Audio output card. Only the outputs 0, 1, 2, 8, 9, 11, 12, 14, 17, 18 and a
+  paired device's address are accepted.
 
 Uninstalling an app from All apps goes through Vetro's `/components/action` (`uninstall`), only for a user package the
 TV marks removable with nothing protected in it, never Vetro or this Home's app, and only after a second OK.
@@ -42,14 +47,15 @@ to Vetro's `/apps/launch`.
 
 ## Data
 
-Settings in `ctx.config`. Wallpapers in `/opt/usr/home/owner/share/vetro-home/walls`.
+Settings in `ctx.config`. Wallpapers in `/opt/usr/home/owner/share/vetro-home/walls`, the audio helper in `…/vetro-home/bin`.
 
 ## Remote
 
-Arrows move, OK opens an app or switches input. On a Home Assistant card OK switches it; holding OK adjusts it
+Two looks: Vetro (large clock and weather, rows in the middle) and Minimal (small clock, one row of square tiles along
+the bottom with the inputs at its end, after Hearth for LG TVs). Arrows move, OK opens an app or switches input. On a Home Assistant card OK switches it; holding OK adjusts it
 (left/right or CH −/+). Holding OK on an app opens a menu: move or remove on the Home row; open, add to Home or
-uninstall in All apps. The All apps and gear tiles move like the apps; the gear tile (quick settings), the TV tile (live TV,
-which the settings can turn off) and Samsung's own Home can leave the Home and always stay in All apps, to come back from there; the All apps tile always stays. Back does nothing on the Home.
+uninstall in All apps. The All apps and gear tiles move like the apps; the gear tile (quick settings), the TV tile (live TV)
+and the Audio tile (sound output: ↑ ↓ and OK; both can be turned off in the settings) and Samsung's own Home can leave the Home and always stay in All apps, to come back from there; the All apps tile always stays. Back does nothing on the Home.
 
 Tested on a Samsung TV with Tizen 9.0 and Vetro 0.7.3. Written with the help of an AI coding assistant (Claude);
 the author reviewed it and tested it on that TV.

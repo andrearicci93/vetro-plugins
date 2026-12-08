@@ -87,6 +87,7 @@ h3{font-size:14.5px;margin:18px 0 8px;font-weight:650}
 .set .th{height:74px;background:#20242b center/cover}
 .set .th.abs{background:linear-gradient(135deg,#2b1f4a,#a2486b 55%,#e9a45c)}
 .set .th.land{background:linear-gradient(180deg,#7d8a98,#2c3a45 60%,#121a20)}
+.set .th.hearth{background:linear-gradient(180deg,#5b7088,#8da0b2 45%,#1d2733)}
 .set .th.own{background:repeating-linear-gradient(45deg,var(--raised) 0 10px,var(--bg) 10px 20px)}
 .set .th.none{background:radial-gradient(ellipse at 70% 20%,#2a2622,#0b0a09)}
 .set div.n{padding:7px 10px;font-size:13px;font-weight:550}
@@ -191,10 +192,12 @@ summary{cursor:pointer;color:var(--muted)}
 
 <section>
   <h2>What to show</h2>
-  <p class="sub">The rows under the clock, from top to bottom.</p>
+  <div class="row" style="margin-bottom:10px"><span>Style</span><select id="style" style="width:auto"><option value="glass">Vetro: large clock and weather, frosted tiles</option><option value="minimal">Minimal: small clock, one row of tiles along the bottom</option></select></div>
+  <p class="sub">The rows under the clock, from top to bottom (in Minimal the inputs join the end of the app row).</p>
   <label class="tg"><input type="checkbox" id="rApps"><span class="sw"></span><span><b>Apps</b><small>The app row, in the order of Samsung's Home.</small></span></label>
   <div class="nested"><label class="tg"><input type="checkbox" id="labels"><span class="sw"></span><span><b>Names under the icons</b></span></label>
-    <label class="tg"><input type="checkbox" id="liveTile"><span class="sw"></span><span><b>TV tile</b><small>Opens live TV from the app row, also with the inputs row on.</small></span></label></div>
+    <label class="tg"><input type="checkbox" id="liveTile"><span class="sw"></span><span><b>TV tile</b><small>Opens live TV from the app row, also with the inputs row on.</small></span></label>
+    <label class="tg"><input type="checkbox" id="audioTile"><span class="sw"></span><span><b>Audio tile</b><small>Chooses where the sound goes: TV speakers, a soundbar on HDMI (ARC), both, optical or paired Bluetooth.</small></span></label></div>
   <label class="tg"><input type="checkbox" id="rInputs"><span class="sw"></span><span><b>Inputs</b><small>Live TV and the HDMI ports.</small></span></label>
   <div class="nested">
     <label class="tg"><input type="checkbox" id="connOnly"><span class="sw"></span><span><b>Only ports with something connected</b></span></label>
@@ -266,7 +269,7 @@ var P = {
 var PX = { moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>', cloud: '<path d="M7 18.5h10.2a4.3 4.3 0 0 0 .6-8.6A6 6 0 0 0 6.4 11 3.8 3.8 0 0 0 7 18.5z"/>' };
 function svg(n) { return '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (P[n] || PX[n] || P.dot) + '</svg>'; }
 var SLOTS = [['morning', 'Morning', '6–11'], ['afternoon', 'Afternoon', '11–17'], ['evening', 'Evening', '17–21'], ['night', 'Night', '21–6']];
-var SETS = [['landscape', 'Landscape', 'land'], ['abstract', 'Abstract', 'abs'], ['own', 'My pictures only', 'own'], ['none', 'None', 'none']];
+var SETS = [['landscape', 'Landscape', 'land'], ['abstract', 'Abstract', 'abs'], ['hearth', 'Hearth photos', 'hearth'], ['own', 'My pictures only', 'own'], ['none', 'None', 'none']];
 var ONOFF = /^(binary_sensor|switch|input_boolean|light|fan|lock|cover|automation|device_tracker|person)\./;
 var DOMAINS = { values: [['', 'All'], ['sensor', 'Sensors'], ['binary_sensor', 'Yes/no'], ['weather', 'Weather'], ['climate', 'Climate']],
   cards: [['', 'All'], ['light', 'Lights'], ['switch', 'Switches'], ['cover', 'Covers'], ['climate', 'Climate'], ['scene', 'Scenes'], ['script', 'Scripts'], ['fan', 'Fans']],
@@ -292,7 +295,7 @@ var saveT = null;
 function body() {
   return {
     weather: C.weather, info: C.info.filter(function (l) { return l.entity; }), cards: C.cards.filter(function (c) { return c.entity; }),
-    rows: C.rows, labels: C.labels, liveTile: C.liveTile, inputs: C.inputs, hidden: C.hidden, selfAppId: C.selfAppId,
+    rows: C.rows, labels: C.labels, style: C.style, liveTile: C.liveTile, audioTile: C.audioTile, inputs: C.inputs, hidden: C.hidden, selfAppId: C.selfAppId,
     wallpaper: { set: C.wallpaper.set, drift: C.wallpaper.drift, crossfade: C.wallpaper.crossfade }, darkening: C.darkening, idleMinutes: C.idleMinutes
   };
 }
@@ -447,11 +450,12 @@ $('lines').addEventListener('input', function (e) {
 
 // ---------- rows and cards ----------
 function renderRows() {
-  $('rApps').checked = C.rows.apps; $('labels').checked = C.labels; $('liveTile').checked = C.liveTile !== false; $('rInputs').checked = C.rows.inputs;
+  $('style').value = C.style || 'glass';
+  $('rApps').checked = C.rows.apps; $('labels').checked = C.labels; $('liveTile').checked = C.liveTile !== false; $('audioTile').checked = C.audioTile !== false; $('rInputs').checked = C.rows.inputs;
   $('connOnly').checked = C.inputs.connectedOnly; $('showTv').checked = !C.inputs.hideTv; $('rHa').checked = C.rows.ha;
   $('cardsBox').hidden = !C.rows.ha;
 }
-[['rApps', function (v) { C.rows.apps = v; }], ['labels', function (v) { C.labels = v; }], ['liveTile', function (v) { C.liveTile = v; }], ['rInputs', function (v) { C.rows.inputs = v; }],
+[['rApps', function (v) { C.rows.apps = v; }], ['labels', function (v) { C.labels = v; }], ['liveTile', function (v) { C.liveTile = v; }], ['audioTile', function (v) { C.audioTile = v; }], ['rInputs', function (v) { C.rows.inputs = v; }],
  ['connOnly', function (v) { C.inputs.connectedOnly = v; }], ['showTv', function (v) { C.inputs.hideTv = !v; }], ['rHa', function (v) { C.rows.ha = v; }],
  ['fade', function (v) { C.wallpaper.crossfade = v; }], ['drift', function (v) { C.wallpaper.drift = v; }]].forEach(function (x) {
   $(x[0]).onchange = function () { x[1](this.checked); renderRows(); save(); };
@@ -513,7 +517,7 @@ function renderWall() {
 $('sets').addEventListener('click', function (e) {
   var b = e.target.closest('[data-set]'); if (!b) return;
   C.wallpaper.set = b.dataset.set; renderWall();
-  toast(b.dataset.set === 'landscape' || b.dataset.set === 'abstract' ? 'Downloading the pictures to the TV…' : 'Saving…');
+  toast(/^(landscape|abstract|hearth)$/.test(b.dataset.set) ? 'Downloading the pictures to the TV…' : 'Saving…');
   call('wallset', { set: C.wallpaper.set }).then(function (d) { walls = d.walls || {}; own = d.own || []; renderWall(); toast('Wallpaper ready'); }, function (x) { toast(x.message, true); });
 });
 var upSlot = null;
@@ -537,6 +541,7 @@ $('file').onchange = function () {
 };
 $('dark').oninput = function () { C.darkening = +this.value; $('darkV').textContent = C.darkening ? C.darkening + '%' : 'off'; $('darkSh').style.opacity = C.darkening / 100; save(); };
 $('idle').onchange = function () { C.idleMinutes = +this.value; save(); };
+$('style').onchange = function () { C.style = this.value; save(); };
 $('selfApp').onchange = function () { C.selfAppId = this.value.trim(); save(); };
 
 // ---------- the picker ----------

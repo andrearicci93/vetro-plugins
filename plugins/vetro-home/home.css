@@ -166,6 +166,11 @@ body.allon #toast{bottom:110px}
 #sets .sv b{font-weight:400;font-size:30px;color:#a39d93;opacity:0;width:22px;text-align:center}
 #sets .si.focus .sv b{opacity:1}
 #sets .si.focus .sv b.no{opacity:.2}
+#sets .si.au .sk{display:flex;align-items:center;gap:18px}
+#sets .si.au .sk svg{width:34px;height:34px;stroke:currentColor;flex:none}
+#sets .si.au .sk small{display:block;font-size:17px;color:#6b665e;margin-top:2px}
+#sets .si.au.on .sk{color:#ece7df;font-weight:600}
+#sets .si.au .ck svg{width:30px;height:30px;stroke:#e9ad55}
 #sets .sh{position:absolute;left:48px;right:48px;bottom:84px;font-size:20px;color:#a39d93}
 #sets .sm{position:absolute;left:48px;right:48px;bottom:40px;font-size:18px;color:#6b665e}
 
@@ -184,3 +189,58 @@ body.allon #toast{bottom:110px}
 .row[data-r=apps] .app.moving .ic{box-shadow:0 12px 26px rgba(0,0,0,.5),0 0 0 3px #e9ad55}
 .row[data-r=apps] .app.moving{outline-color:transparent!important}
 body.nolabels .row[data-r=apps] .app{width:108px}
+
+/* ---------- minimal: a small clock and one row of square tiles along the bottom (after Hearth's calm home) ---------- */
+#wxMini{display:none}
+body.minimal #scrim{background:linear-gradient(180deg,rgba(0,0,0,.3) 0%,rgba(0,0,0,.1) 30%,rgba(0,0,0,0) 52%,rgba(0,0,0,.2) 70%,rgba(0,0,0,.62) 100%)}
+body.minimal #weather,body.minimal #gap{display:none!important}
+body.minimal #now{display:block;height:auto;padding:0}
+body.minimal #when{position:absolute;left:96px;top:78px;width:auto;transform:translateX(0);transition:left .9s ease,top .9s ease,transform .9s ease}
+body.minimal #clock{font-size:140px;line-height:.86;letter-spacing:-2px}
+body.minimal #date{margin-top:18px;font-size:27px;color:rgba(236,231,223,.82)}
+body.minimal #wxMini{display:flex;align-items:center;margin-top:12px;font-size:24px;color:rgba(236,231,223,.72);white-space:nowrap}
+body.minimal #wxMini svg{width:28px;height:28px;margin-right:12px;stroke:currentColor;flex:none}
+body.minimal #wxMini:empty{display:none}
+/* at rest the apps go and the clock moves to the middle */
+body.minimal.idle #when{left:960px;top:340px;transform:translateX(-50%);text-align:center}
+body.minimal.idle #wxMini{justify-content:center}
+body.minimal #rows{top:auto;bottom:34px;display:block}
+body.minimal #rows:before,body.minimal #rows:after{display:none}
+body.minimal .row{margin:0}
+body.minimal .row h2{display:none}
+body.minimal .strip{padding:22px 0 0}
+body.minimal .track{padding-left:72px}
+body.minimal .row[data-r=apps] .app{width:144px;margin-right:28px;padding:0;opacity:1;border-radius:0;outline:none;background:none}
+body.minimal .row[data-r=apps] .app .ic{width:144px;height:144px;border-radius:24px;transform-origin:50% 50%;
+  box-shadow:0 0 0 2px rgba(255,255,255,.08),0 6px 18px rgba(0,0,0,.28);transition:transform .16s ease-out,box-shadow .16s ease-out}
+body.minimal .row[data-r=apps] .app .ic img{width:144px;height:144px}
+body.minimal .row[data-r=apps] .app .ic svg{width:60px;height:60px}
+body.minimal .row[data-r=apps] .app .ic.all{background:rgba(16,16,16,.66)}
+body.minimal .row[data-r=apps] .app .nm{font-size:19px;font-weight:400;margin-top:16px;color:rgba(236,231,223,.74)}
+body.minimal .row[data-r=apps] .app.focus{background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+body.minimal .row[data-r=apps] .app.focus .ic{transform:scale(1.12);box-shadow:0 0 0 3px #f2f2f2,0 14px 32px rgba(0,0,0,.5)}
+body.minimal .row[data-r=apps] .app.focus .ic.all{background:rgba(29,29,29,.8)}
+body.minimal .row[data-r=apps] .app.focus .nm{color:#f2f2f2}
+body.minimal .row[data-r=apps] .app.moving .ic{box-shadow:0 0 0 3px #e9ad55,0 14px 32px rgba(0,0,0,.5)}
+body.minimal .row[data-r=apps] .app.src.off{opacity:.5}
+body.minimal .row[data-r=apps] .app.src.cur .nm:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#e9ad55;margin-right:8px;vertical-align:2px}
+body.minimal.nolabels .row[data-r=apps] .app{width:144px}
+body.minimal #hint{bottom:248px;left:96px}
+/* the Home Assistant values, small, top right; the Home cards, smaller, just above the tiles */
+body.minimal #info.on{display:block!important;position:absolute;right:96px;top:84px;max-width:560px}
+body.minimal .il{font-size:22px;line-height:1.4;justify-content:flex-end}
+body.minimal .il svg{width:24px;height:24px}
+body.minimal .il,body.minimal .il *{text-shadow:0 1px 3px rgba(0,0,0,.55),0 0 14px rgba(0,0,0,.35)}
+body.minimal .il .l{color:rgba(236,231,223,.8)}
+body.minimal .il svg{filter:drop-shadow(0 1px 3px rgba(0,0,0,.55))}
+body.minimal .row[data-r=ha]{margin-bottom:6px}
+body.minimal .row[data-r=ha] .strip{padding:6px 0}
+body.minimal .row[data-r=ha] .card{width:244px;height:138px;padding:14px 18px}
+body.minimal .row[data-r=ha] .card .cn{font-size:21px;margin-top:8px}
+body.minimal .row[data-r=ha] .card .cv{font-size:19px}
+body.minimal .row[data-r=ha]:not(.active) .tile{opacity:.7}
+body.minimal #rows{bottom:50px}
+body.minimal #credit{bottom:12px;font-size:15px}
+/* the quick settings and the sound outputs: the list scrolls inside the pane, above the help lines */
+#sets .sl{position:absolute;left:48px;right:48px;top:150px;bottom:128px;overflow:hidden;padding:3px}
+body.minimal #hint{bottom:auto;top:330px;left:96px}
