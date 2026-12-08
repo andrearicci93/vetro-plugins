@@ -147,3 +147,5 @@ Shield and a PS5 behind an HDMI switch behind a Samsung soundbar on HDMI 3:
   (`<Set Stream Path>` 3.1.1.0) twice, 1.5 s apart, both acknowledged by the micom.
 - 0.8.1, the TV on: OK on the PC row through the launcher's card route (`card-select`) answered `result ok`, the TV was
   on HDMI 3 and the row read `active` while no CEC device was the active source.
+- 0.8.1 with a PC (no CEC) added by hand as `3.1.1.0`, on a switch that follows `<Set Stream Path>` behind the soundbar
+  on HDMI 3: OK on its card row brought the TV to HDMI 3 and the switch to the PC.
