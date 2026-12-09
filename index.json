@@ -3,6 +3,23 @@
   "version": 1,
   "plugins": [
     {
+      "id": "anynet",
+      "name": "Anynet+ inputs",
+      "version": "0.8.1",
+      "author": "sSpeaker",
+      "description": "The TV's inputs as a Control center card (CEC devices, also behind a soundbar, and plain HDMI ports), plus an HDMI-CEC log and frame sender.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/anynet-0.8.1.vplugin",
+      "sha256": "515848e092566b813766d7ccf8e050422ae46c99c57083febca8f92fed769742",
+      "size": 103644,
+      "controlCenter": {
+        "label": "Inputs"
+      },
+      "signature": "XeLAyJi7sS6x6MKb0NUhYjNe8hL6j5yMFqo7/91qZlre8ad7DBUXwuLnGWJdOs44BQwrZM6CQbzNOX/cIbn5BpxR6nqbkmMx3M9EZtSX5gjCnlrKawuCh/P76QLW6ziN1aW0G6Uwsrcuy+pNf8mPlDtF+eJdWxgVlp0aQssuTgxfrnhJLxj5yplFtUKdiEFs8wYETMcf1R0XPJEPMzdApvSr1HwzzqnKpvPQK0lYZS7Y4owuJHv1atI4gqqKmjsv/9X9mN/386uqiPxezlyaxSUyGw6niqKcfa7UQUK1pEJ9mVxwmmQ6W+tYY8MHanQtSYHDpgq6tJrjCgQFGwzvwa9Du8c9iS1Bwg9mWwf+tYZoYSywfEeht3mj64/73LprlFwNOVimaeJe8TMzL++MSuWX4K73rDdY6qRpppyRbLeWTglsNhRNnrnw2TJX9w/uYADM4LZAGC0Nn9af/3WZ3SLuP4P9Tc74qvVlWphztuBHo7vq/Cvck9S5rZVtW0OI"
+    },
+    {
       "id": "arc-fix",
       "name": "ARC receiver fix",
       "version": "0.1.0",
@@ -19,16 +36,16 @@
     {
       "id": "art-sql",
       "name": "Art SQL API",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": "bertrandom",
       "description": "Read-only SQL over HTTP (Datasette-style JSON) for the Art app's artapp.db, on its own LAN port with an API key. Uses the TV's sqlite3. No outbound connections.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/art-sql-0.1.1.vplugin",
-      "sha256": "5ee3fe9cf3b8412c80023dd7c6357cfa0d4a11d25f5c6fa15d0c9ed15c30f503",
-      "size": 63084,
-      "signature": "RQo6RDVWpDSG7hvnyErHmpMa2iTC9kbr8YCu+UzePkNEt/+Pup4Tx+phz0fo9S55VaR0mhVtgQGdyJ1Y2+uTN/cIRsbBBz/TLrJyDQ6R7X+k2EbDeLm11LcNMQUHLpcu9cjsP2bRMhPbDIsPPvO6oV+8tGFa6eod+EVVcM6ywQWnL01WnFN0Qv3fZVxhHEoz6vHQVsAepZGmBwTd0MsUUPfgeXv9XiUQmewGmGMEQPFbqL+9BBxAGT2c9LPc0Gbf7YhzJzm/Bu0jntWd/0pf8SioxnEJ0Yx8DlpWdkONq/YDmRGBT4fOW879YtrIIWULRuLoxMwTevj8iLktkLsEAj2OGSflVUsOClATrRNp/WU5QucbSI+psL31pdq5+iQAhCL7jjlLkU/+MTpV98OvBjH+RZTO/4dsnYEexSWvU7fbbjwuojJBkG+MiHKJCi9UxX/vDhItVFwNMrDkMdoW5vvjR3EtQyog7+9tdbbPmMGgbAN5bqhWx71c0KvyM/21"
+      "url": "dist/art-sql-0.1.2.vplugin",
+      "sha256": "a9febaa17c711ad873495f329f257490346cc594861b406543c1359895682037",
+      "size": 64475,
+      "signature": "ZScZc/ECpJiXlT/GUXxUDnAcHWjX15r34cAhMi0gAckw02+uffhckkTu5Y2ngDvtoFXOAcqUFXrkJcvs8OFsWtdlT8WhRnZxxLG0MHWg0yTEcVTWrkzcVcMRUeTAJ97cvmuhh7cbQiIINtbuvppnRpPQmH+YwEns18CJHylmRrlYpWEao5hF3n2DpcfkB9xljsGjXDeagLIf2xZcCq4kKcVLza3WRU3tFADcmtaI1LFSpd0qKN1vBqwpE+Nby/GfBX859nbjmmATp5KfL/0LiFCiT0evoeWAspe6DJS3ooCNv//JScfpKV96N8HLMxGx9HXnaGCJwwfa9aeVqAPN3f7bzL1Ql0775r+KdgDfn1A7O+n1riu7eEb8zygWJg6NSj0MwSA2VY/EIq6RJhTlipT1T7Yw39CYjjJIsSOXawemTar1jereA1K9moVD/wnkZf62zCW3jrL0clULanXfKBSWEQg40OhCZqIo4RJIS8puni96PiFzEpkNHSoHeVDM"
     },
     {
       "id": "bedtime",
