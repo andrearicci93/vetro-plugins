@@ -1,4 +1,4 @@
-// Vetro Home: a Vetro Shard that serves a Home screen on 127.0.0.1 for the small Tizen app that Vetro opens
+// Lumen: a Vetro Shard that serves a Home screen on 127.0.0.1 for the small Tizen app that Vetro opens
 // as its custom launcher. Plain ES5: Vetro loads Shards in its own Node (12 on 2021 TVs, 4.4 on older ones).
 //
 // What it serves on its own port (to the TV itself only):
@@ -7,7 +7,7 @@
 //   GET  /api/icon/<slug>   an app's icon            POST /api/open          {slug} or {sourceType}
 //   GET  /api/ha            weather, values, cards   POST /api/ha/act        {entity, op: toggle|up|down}
 //   GET  /api/audio         the TV's sound outputs   POST /api/audio         {id}: where the sound goes
-// And inside Vetro (/plugins/vetro-home/api/<sub>, behind Vetro's own sign-in): ui, config, entities, test, values, geocode,
+// And inside Vetro (/plugins/lumen/api/<sub>, behind Vetro's own sign-in): ui, config, entities, test, values, geocode,
 // apps, icon, wallset, wall, upload.
 //
 // The weather comes from Open-Meteo (open-meteo.com, no key, CC BY 4.0) for a place chosen by name, or from a weather entity
@@ -20,19 +20,30 @@ var path = require('path');
 var crypto = require('crypto');
 var os = require('os');
 
-var SHARE = process.env.VETRO_HOME_SHARE || '/opt/usr/home/owner/share';
-var DATA = path.join(SHARE, 'vetro-home');
+var SHARE = process.env.LUMEN_SHARE || '/opt/usr/home/owner/share';
+var DATA = path.join(SHARE, 'lumen');
 var WALLS = path.join(DATA, 'walls');
 var APPS_TSV = path.join(SHARE, 'vetro-dock-apps.tsv');
 var ALLAPPS_TSV = path.join(SHARE, 'vetro-dock-allapps.tsv');
 
 var SLOTS = ['morning', 'afternoon', 'evening', 'night'];
+var GLASSHOUSE = 'https://raw.githubusercontent.com/rorygallagher2024/glasshouse-wallpapers/v2/';
+// every set names its four files with their SHA-256 fixed here: a picture that does not match is refused, not written
 var WALL_SETS = {
-    landscape: { base: 'https://raw.githubusercontent.com/rorygallagher2024/glasshouse-wallpapers/v2/', prefix: '' },
-    abstract: { base: 'https://raw.githubusercontent.com/rorygallagher2024/glasshouse-wallpapers/v2/', prefix: 'abstract/' },
+    // the Glasshouse wallpapers (github.com/rorygallagher2024/glasshouse-wallpapers, tag v2), hashes taken on 2026-12-09
+    landscape: { base: GLASSHOUSE, files: {
+        morning: ['morning.jpg', '07b116a4e124b5fa7021638c4653fab3ee1ad55dedeaed75dbcb3cd31cb13cc5'],
+        afternoon: ['afternoon.jpg', '5c55ec973573e88f37805a65536ec1a07b5950de40ff19f9e54a30ef808f221c'],
+        evening: ['evening.jpg', '651cf5c2123d35b4c06b2d317d3dc13e66806eea16a1d5e82c9e060eb8a1a743'],
+        night: ['night.jpg', '710be1cc3b9fb79f574f256eda6c64bb28e429c58e3a9d123ff6d5d40e8466eb'] } },
+    abstract: { base: GLASSHOUSE, files: {
+        morning: ['abstract/morning.jpg', 'c8418d6a80e95c10644a2bad08b9355bea7bd337d32814e7fb298386ac3d7e56'],
+        afternoon: ['abstract/afternoon.jpg', 'debe27bb99fb15cf51d82d9ad78363d6fa116f20913024d73c584182f040b3e0'],
+        evening: ['abstract/evening.jpg', '1ccb4bbc5b176f26f643c84cdd255bac36707515093b64892630d5b3925e18d1'],
+        night: ['abstract/night.jpg', '189e934db4b5aff8608110e3cd4562cb70d50c32a044a1f8c441ac924baa84a7'] } },
     // four of the photos bundled with Hearth (github.com/rudra-avatar/Hearth, MIT; the photos marked public domain by its
     // maintainer), kept in this repository (wallpapers/hearth) and checked against hashes fixed here
-    hearth: { base: 'https://raw.githubusercontent.com/itsjustdeepred/vetro-home/main/wallpapers/hearth/', files: {
+    hearth: { base: 'https://raw.githubusercontent.com/itsjustdeepred/lumen/main/wallpapers/hearth/', files: {
         morning: ['morning.jpg', '76a17bcb68d7265c325b58830062377a7035810263cf596458b60a6cb7746a58'],
         afternoon: ['afternoon.jpg', '21cdbe7047d8b7d9a1f011910e9dd80c84a18bba9f896217a7f2be06a782d284'],
         evening: ['evening.jpg', '9b515ee95360f2783b51742439fd15bc6602847b873b48e20aa8b83645fa2132'],
@@ -43,14 +54,14 @@ var WALL_SETS = {
 var STYLES = ['glass', 'minimal'];
 
 // Open-Meteo's addresses; the local preview points them at a stand-in.
-var METEO = process.env.VETRO_HOME_METEO || 'https://api.open-meteo.com';
-var GEO = process.env.VETRO_HOME_GEO || 'https://geocoding-api.open-meteo.com';
+var METEO = process.env.LUMEN_METEO || 'https://api.open-meteo.com';
+var GEO = process.env.LUMEN_GEO || 'https://geocoding-api.open-meteo.com';
 var BUILD = String(Date.now());   // changes with every install or restart: an open Home reloads itself
 var DEFAULTS = {
     port: 8131,
     bind: '0.0.0.0',
     vetroPort: 8099,
-    selfAppId: 'VHomeTV001.VetroHome',
+    selfAppId: 'LumenTV001.Lumen',
     ha: { url: '', token: '' },
     // source: 'internet' (Open-Meteo, for lat/lon found from the place's name), 'ha' (a weather entity) or 'off'
     weather: { source: 'internet', city: '', lat: null, lon: null, unit: 'c', entity: '' },
@@ -87,9 +98,24 @@ function ownAddresses() {
     Object.keys(ifs).forEach(function (n) { (ifs[n] || []).forEach(function (a) { out.push(a.address); }); });
     return out;
 }
-function fromThisTv(req) {
-    var a = String(req.socket && req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-    return ownAddresses().indexOf(a) >= 0;
+function isOwnAddress(addr, own) {
+    return (own || ownAddresses()).indexOf(String(addr || '').replace(/^::ffff:/, '')) >= 0;
+}
+function fromThisTv(req) { return isOwnAddress(req.socket && req.socket.remoteAddress); }
+// A page may call the Home only from the TV itself: no Origin, the TV app's local page (file: or 'null'), or a page served
+// on one of the TV's own addresses.
+function originAllowed(origin, own) {
+    if (!origin || origin === 'null' || /^file:/.test(origin)) return true;
+    var oh = /^http:\/\/([^\/:]+|\[[^\]]+\])(?::(\d+))?$/.exec(origin);
+    return !!oh && (own || ownAddresses()).concat(['localhost']).indexOf(oh[1].replace(/^\[|\]$/g, '')) >= 0;
+}
+// The same rule as Vetro's own page for uninstalling: a user package the TV marks removable, with nothing protected in it,
+// and never Vetro itself or this Home's app.
+function removableIn(inv, appId, selfAppId) {
+    var a = inv.filter(function (x) { return x && x.appId === appId; })[0];
+    if (!a || a.system !== false || a.removable !== true || typeof a.packageId !== 'string') return false;
+    var bad = function (x) { return x.protected === true || /^vetrotvapp(\.|$)/.test(x.appId || '') || /^com\.samsung\.tv\.coba\.adagent/.test(x.appId || '') || x.appId === selfAppId; };
+    return !inv.filter(function (x) { return x && x.packageId === a.packageId; }).some(bad);
 }
 
 // Node 4.4 (older TVs) has no Buffer.from for strings and no Promise#finally.
@@ -259,7 +285,7 @@ module.exports = function (ctx) {
     // launcher's own pills (key:, panel:) are left out: inputs have their own row. Without the list, the installed apps.
     function appRow() { return baseRow().then(arrange).then(lockTag); }
     // The Home row as the TV shows it: the All apps and Settings tiles are entries of the row too, first unless moved.
-    var ALL_SLUG = 'vh-all', SET_SLUG = 'vh-settings', LIVE_SLUG = 'vh-live', AUDIO_SLUG = 'vh-audio';
+    var ALL_SLUG = 'lumen-all', SET_SLUG = 'lumen-settings', LIVE_SLUG = 'lumen-live', AUDIO_SLUG = 'lumen-audio';
     function specials() {
         return [{ slug: ALL_SLUG, label: 'All apps', special: 'all' }, { slug: SET_SLUG, label: 'Settings', special: 'settings' }]
             .concat(cfg.liveTile ? [{ slug: LIVE_SLUG, label: 'TV', special: 'live' }] : [])
@@ -344,14 +370,7 @@ module.exports = function (ctx) {
             return invRaw;
         });
     }
-    // The same rule as Vetro's own page: a user package the TV marks removable, with nothing protected in it, and never
-    // Vetro itself or this Home's app.
-    function removable(inv, appId) {
-        var a = inv.filter(function (x) { return x && x.appId === appId; })[0];
-        if (!a || a.system !== false || a.removable !== true || typeof a.packageId !== 'string') return false;
-        var bad = function (x) { return x.protected === true || /^vetrotvapp(\.|$)/.test(x.appId || '') || /^com\.samsung\.tv\.coba\.adagent/.test(x.appId || '') || x.appId === cfg.selfAppId; };
-        return !inv.filter(function (x) { return x && x.packageId === a.packageId; }).some(bad);
-    }
+    function removable(inv, appId) { return removableIn(inv, appId, cfg.selfAppId); }
     function allAppsForPage() {
         return Promise.all([allApps(), homeRow(), rawInventory().catch(function () { return null; })]).then(function (r) {
             var home = r[1].apps.filter(shownIn(cfg.hidden || [])).map(function (a) { return a.slug; });
@@ -429,7 +448,7 @@ module.exports = function (ctx) {
     // TV + receiver, 9/18 TV + optical...). Node cannot make that call, so a small .NET helper does, run as root with the TV's own
     // dotnet: the same calls Vetro's launcher makes for its Audio output card. The helper travels in the bundle as base64 text
     // (helper/, built by scripts/build.sh) and is written next to the wallpapers the first time it is needed.
-    var AUDIO_DIR = path.join(DATA, 'bin'), AUDIO_DLL = path.join(AUDIO_DIR, 'vh-audio.dll');
+    var AUDIO_DIR = path.join(DATA, 'bin'), AUDIO_DLL = path.join(AUDIO_DIR, 'lumen-audio.dll');
     var AUDIO_RUN = 'HOME=/home/owner XDG_RUNTIME_DIR=/run DOTNET_EnableDiagnostics=0 /usr/bin/dotnet ' + shq(AUDIO_DLL);
     var EXTERNAL = { 1: 'opt', 2: 'arc', 3: 'Sound Share', 4: 'Wi-Fi speaker', 8: 'tvarc', 9: 'tvopt', 10: 'TV + Wi-Fi speaker', 11: 'opt', 12: 'arc',
         13: 'Headphones', 14: 'Line out', 15: 'USB headset', 16: 'TV + Wi-Fi speaker', 17: 'tvarc', 18: 'tvopt', 19: 'Auracast' };
@@ -438,9 +457,9 @@ module.exports = function (ctx) {
     function audioInstall() {
         if (audioReady) return audioReady;
         var h = JSON.parse(fs.readFileSync(file('audio-helper.json'), 'utf8'));
-        var sum = 'sha256sum vh-audio.dll 2>/dev/null | cut -c1-64';
+        var sum = 'sha256sum lumen-audio.dll 2>/dev/null | cut -c1-64';
         audioReady = exec('mkdir -p ' + shq(AUDIO_DIR) + ' && cd ' + shq(AUDIO_DIR) + ' && if [ "$(' + sum + ')" != "' + h.sha256 + '" ]; then ' +
-            'echo ' + h.runtimeconfig + ' | base64 -d > vh-audio.runtimeconfig.json && echo ' + h.dll + ' | base64 -d > vh-audio.dll.new && mv -f vh-audio.dll.new vh-audio.dll; fi; ' + sum, 20000)
+            'echo ' + h.runtimeconfig + ' | base64 -d > lumen-audio.runtimeconfig.json && echo ' + h.dll + ' | base64 -d > lumen-audio.dll.new && mv -f lumen-audio.dll.new lumen-audio.dll; fi; ' + sum, 20000)
             .then(function (r) { if (String(r && r.stdout || '').trim() !== h.sha256) throw new Error('The audio helper did not install'); });
         audioReady.catch(function () { audioReady = null; });
         return audioReady;
@@ -623,7 +642,7 @@ module.exports = function (ctx) {
     }
     // An icon Vetro does not hand over: Vetro reads only the icon the TV registered, up to 256 KB, and some web apps register a
     // big 16:9 picture first (TizenTube: icon_16b9.png, 318 KB, before its square icon.png). The icons the app's config.xml
-    // lists are read here instead, the square one first, and kept in share/vetro-home/icons.
+    // lists are read here instead, the square one first, and kept in share/lumen/icons.
     var ICONS_DIR = path.join(DATA, 'icons'), ownIcons = {};
     function pngSize(hex) {
         if (/^89504e470d0a1a0a/.test(hex) && hex.length >= 48) return { w: parseInt(hex.slice(32, 40), 16), h: parseInt(hex.slice(40, 48), 16) };
@@ -675,8 +694,8 @@ module.exports = function (ctx) {
         }).catch(function () { return null; });
     }
     function haCall(domain, service, data) {
-        // VETRO_HOME_DRY=1 (the local preview) never changes anything in Home Assistant
-        if (process.env.VETRO_HOME_DRY === '1') { console.log('[dry] ' + domain + '.' + service + ' ' + JSON.stringify(data)); return Promise.resolve(true); }
+        // LUMEN_DRY=1 (the local preview) never changes anything in Home Assistant
+        if (process.env.LUMEN_DRY === '1') { console.log('[dry] ' + domain + '.' + service + ' ' + JSON.stringify(data)); return Promise.resolve(true); }
         return request(cfg.ha.url + '/api/services/' + domain + '/' + service, { method: 'POST', body: data, headers: { authorization: 'Bearer ' + cfg.ha.token } }).then(function (r) {
             if (r.status >= 300) throw new Error('Home Assistant answered ' + r.status);
             return true;
@@ -878,27 +897,16 @@ module.exports = function (ctx) {
         if (!set) return Promise.reject(new Error('Unknown set'));
         if (wallJob) return wallJob;
         mkdirs(WALLS);
-        // a set either names its files with their hashes, or publishes a SHA256SUMS list next to them
-        var sumsJob = set.files ? Promise.resolve(null) : request(set.base + 'SHA256SUMS', { timeout: 15000 }).then(function (r) {
-            if (r.status !== 200) throw new Error('Checksums not found (' + r.status + ')');
-            var sums = {};
-            r.body.toString('utf8').split('\n').forEach(function (l) { var m = /^([0-9a-f]{64})\s+\*?(\S+)$/.exec(l.trim()); if (m) sums[m[2]] = m[1]; });
-            return sums;
-        });
-        wallJob = sumsJob.then(function (sums) {
-            if (!sums) { sums = {}; SLOTS.forEach(function (sl) { sums[set.files[sl][0]] = set.files[sl][1]; }); }
-            return SLOTS.reduce(function (p, slot) {
-                return p.then(function () {
-                    var rel = set.files ? set.files[slot][0] : set.prefix + slot + '.jpg';
-                    return request(set.base + rel, { timeout: 30000, max: 8388608 }).then(function (img) {
-                        if (img.status !== 200) throw new Error(rel + ': ' + img.status);
-                        var sha = crypto.createHash('sha256').update(img.body).digest('hex');
-                        if ((set.files || sums[rel]) && sums[rel] !== sha) throw new Error(rel + ': checksum does not match');
-                        fs.writeFileSync(path.join(WALLS, name + '-' + slot + '.jpg'), img.body);
-                    });
+        wallJob = SLOTS.reduce(function (p, slot) {
+            return p.then(function () {
+                var rel = set.files[slot][0], want = set.files[slot][1];
+                return request(set.base + rel, { timeout: 30000, max: 8388608 }).then(function (img) {
+                    if (img.status !== 200) throw new Error(rel + ': ' + img.status);
+                    if (crypto.createHash('sha256').update(img.body).digest('hex') !== want) throw new Error(rel + ': checksum does not match');
+                    fs.writeFileSync(path.join(WALLS, name + '-' + slot + '.jpg'), img.body);
                 });
-            }, Promise.resolve());
-        }).then(function () { return { ok: true }; });
+            });
+        }, Promise.resolve()).then(function () { return { ok: true }; });
         wallJob = always(wallJob, function () { wallJob = null; });
         return wallJob;
     }
@@ -939,10 +947,7 @@ module.exports = function (ctx) {
             return send(res, 200, 'application/json', '{"ok":true}', { 'access-control-allow-origin': '*' });
         }
         // The page is opened by the TV app only; a browser page elsewhere has no business here.
-        if (req.headers.origin && req.headers.origin !== 'null' && !/^file:/.test(req.headers.origin)) {
-            var oh = /^http:\/\/([^\/:]+|\[[^\]]+\])(?::(\d+))?$/.exec(req.headers.origin);
-            if (!oh || ownAddresses().concat(['localhost']).indexOf(oh[1].replace(/^\[|\]$/g, '')) < 0) return json(res, { error: 'origin' }, 403);
-        }
+        if (!originAllowed(req.headers.origin)) return json(res, { error: 'origin' }, 403);
         if (req.method === 'GET' && (url === '/' || url === '/index.html')) return fs.readFile(file('home.html'), function (e, d) { e ? send(res, 500, 'text/plain', 'missing') : send(res, 200, 'text/html; charset=utf-8', d); });
         if (req.method === 'GET' && (url === '/home.js' || url === '/home.css')) return fs.readFile(file(url.slice(1)), function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, url === '/home.js' ? 'application/javascript; charset=utf-8' : 'text/css; charset=utf-8', d); });
         if (req.method === 'GET' && url === '/fonts.css') return fs.readFile(file('fonts.css'), function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, 'text/css', d, { 'cache-control': 'max-age=86400' }); });
@@ -998,7 +1003,7 @@ module.exports = function (ctx) {
             try { handle(req, res); } catch (e) { lastError = e.message; try { json(res, { error: 'internal' }, 500); } catch (x) { /* gone */ } }
         });
         server.on('error', function (e) { lastError = 'Server: ' + e.message; listening = false; });
-        server.listen(cfg.port, process.env.VETRO_HOME_BIND || DEFAULTS.bind, function () { listening = true; lastError = null; });
+        server.listen(cfg.port, process.env.LUMEN_BIND || DEFAULTS.bind, function () { listening = true; lastError = null; });
     }
     function stopServer() {
         if (!server) return;
@@ -1119,3 +1124,7 @@ module.exports = function (ctx) {
 
 module.exports.cleanConfig = cleanConfig;
 module.exports.DEFAULTS = DEFAULTS;
+module.exports.originAllowed = originAllowed;
+module.exports.isOwnAddress = isOwnAddress;
+module.exports.removableIn = removableIn;
+module.exports.WALL_SETS = WALL_SETS;

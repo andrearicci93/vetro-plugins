@@ -82,6 +82,19 @@
       "size": 348673
     },
     {
+      "id": "lumen",
+      "name": "Lumen",
+      "version": "0.7.0",
+      "author": "itsjustdeepred",
+      "description": "Home key screen: clock, weather (Open-Meteo or Home Assistant), HA values and cards, apps and inputs over wallpapers from GitHub. Needs its TV app.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/lumen-0.7.0.vplugin",
+      "sha256": "96f50b435fd17655c5e4619133e45c1884472582e8075cf1770aeb7cd53dec12",
+      "size": 286879
+    },
+    {
       "id": "match-alerts",
       "name": "NEWS",
       "version": "0.5.49",
@@ -197,19 +210,6 @@
       "url": "dist/usb-ethernet-1.1.0.vplugin",
       "sha256": "7563007c1d3a21a4579a73639f0776864d6f9affce3fcb2a81ff48634a91045c",
       "size": 37774
-    },
-    {
-      "id": "vetro-home",
-      "name": "Vetro Home",
-      "version": "0.6.0",
-      "author": "itsjustdeepred",
-      "description": "Home key screen: clock, weather (Open-Meteo or Home Assistant), HA values and cards, apps and inputs over wallpapers from GitHub. Needs its TV app.",
-      "permissions": [
-        "exec"
-      ],
-      "url": "dist/vetro-home-0.6.0.vplugin",
-      "sha256": "fe8279a0d08d13bb62245129a4ff92b7c3b9fc6d1a7da0dbb3afab195a7f42a2",
-      "size": 284249
     },
     {
       "id": "vpn",

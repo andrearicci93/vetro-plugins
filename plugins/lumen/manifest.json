@@ -1,7 +1,7 @@
 {
-  "id": "vetro-home",
-  "name": "Vetro Home",
-  "version": "0.6.0",
+  "id": "lumen",
+  "name": "Lumen",
+  "version": "0.7.0",
   "apiVersion": 1,
   "permissions": [
     "exec"

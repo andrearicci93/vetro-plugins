@@ -78,7 +78,7 @@ var T = {
     sMore: 'Home Assistant, the place and the entities: on the Home page inside Vetro', sDl: 'Downloading the wallpapers…',
     S: { style: 'Style', set: 'Wallpaper', drift: 'Slow drift', crossfade: 'Fade between times of day', darkening: 'Darkening', wsrc: 'Weather', unit: 'Units',
       labels: 'Names under icons', live: 'TV tile', audio: 'Audio tile', inputs: 'Inputs row', connectedOnly: 'Only connected inputs', ha: 'Home cards', idle: 'Dim after' },
-    V: { glass: 'Vetro', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Landscape', abstract: 'Abstract', own: 'Your pictures', none: 'None', internet: 'Internet', ha: 'Home Assistant', off: 'Off',
+    V: { glass: 'Glass', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Landscape', abstract: 'Abstract', own: 'Your pictures', none: 'None', internet: 'Internet', ha: 'Home Assistant', off: 'Off',
       yes: 'On', no: 'Off', never: 'Never', min: ' min' },
     allHelp: '<b>Hold OK</b> on an app to <b>add it to Home</b> or <b>uninstall it</b> (when the TV allows it); on Home, to <b>move</b> or <b>remove</b> it · <i></i> already on Home'
   },
@@ -101,7 +101,7 @@ var T = {
     sMore: 'Home Assistant, città ed entità: nella pagina Home dentro Vetro', sDl: 'Scarico gli sfondi…',
     S: { style: 'Stile', set: 'Sfondo', drift: 'Movimento lento', crossfade: 'Dissolvenza tra le fasce', darkening: 'Oscuramento', wsrc: 'Meteo', unit: 'Unità',
       labels: 'Nomi sotto le icone', live: 'Casella TV', audio: 'Casella Audio', inputs: 'Riga Ingressi', connectedOnly: 'Solo ingressi collegati', ha: 'Card Casa', idle: 'Riposo dopo' },
-    V: { glass: 'Vetro', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Paesaggio', abstract: 'Astratto', own: 'Le tue foto', none: 'Nessuno', internet: 'Internet', ha: 'Home Assistant', off: 'Spento',
+    V: { glass: 'Glass', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Paesaggio', abstract: 'Astratto', own: 'Le tue foto', none: 'Nessuno', internet: 'Internet', ha: 'Home Assistant', off: 'Spento',
       yes: 'Sì', no: 'No', never: 'Mai', min: ' min' },
     allHelp: '<b>Tieni premuto OK</b> su un\'app per <b>aggiungerla alla Home</b> o <b>disinstallarla</b> (se la TV lo permette); sulla Home, per <b>spostarla</b> o <b>toglierla</b> · <i></i> già nella Home'
   }  ,
@@ -124,7 +124,7 @@ var T = {
     sMore: 'Home Assistant, la ciudad y las entidades: en la página Home dentro de Vetro', sDl: 'Descargando los fondos…',
     S: { style: 'Estilo', set: 'Fondo', drift: 'Movimiento lento', crossfade: 'Fundido entre franjas', darkening: 'Oscurecimiento', wsrc: 'Tiempo', unit: 'Unidades',
       labels: 'Nombres bajo los iconos', live: 'Casilla TV', audio: 'Casilla Audio', inputs: 'Fila de entradas', connectedOnly: 'Solo entradas conectadas', ha: 'Tarjetas de casa', idle: 'Reposo tras' },
-    V: { glass: 'Vetro', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Paisaje', abstract: 'Abstracto', own: 'Tus fotos', none: 'Ninguno', internet: 'Internet', ha: 'Home Assistant', off: 'Apagado',
+    V: { glass: 'Glass', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Paisaje', abstract: 'Abstracto', own: 'Tus fotos', none: 'Ninguno', internet: 'Internet', ha: 'Home Assistant', off: 'Apagado',
       yes: 'Sí', no: 'No', never: 'Nunca', min: ' min' },
     allHelp: '<b>Mantén pulsado OK</b> en una app para <b>añadirla a Inicio</b> o <b>desinstalarla</b> (si la TV lo permite); en Inicio, para <b>moverla</b> o <b>quitarla</b> · <i></i> ya en Inicio'
   },
@@ -147,7 +147,7 @@ var T = {
     sMore: 'Home Assistant, la ville et les entités : sur la page Home dans Vetro', sDl: 'Téléchargement des fonds…',
     S: { style: 'Style', set: 'Fond d\'écran', drift: 'Mouvement lent', crossfade: 'Fondu entre les moments', darkening: 'Assombrissement', wsrc: 'Météo', unit: 'Unités',
       labels: 'Noms sous les icônes', live: 'Case TV', audio: 'Case Audio', inputs: 'Ligne Entrées', connectedOnly: 'Entrées connectées seulement', ha: 'Cartes maison', idle: 'Veille après' },
-    V: { glass: 'Vetro', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Paysage', abstract: 'Abstrait', own: 'Vos photos', none: 'Aucun', internet: 'Internet', ha: 'Home Assistant', off: 'Désactivée',
+    V: { glass: 'Glass', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Paysage', abstract: 'Abstrait', own: 'Vos photos', none: 'Aucun', internet: 'Internet', ha: 'Home Assistant', off: 'Désactivée',
       yes: 'Oui', no: 'Non', never: 'Jamais', min: ' min' },
     allHelp: '<b>Maintenez OK</b> sur une appli pour l\'<b>ajouter à l\'accueil</b> ou la <b>désinstaller</b> (si la TV le permet) ; sur l\'accueil, pour la <b>déplacer</b> ou la <b>retirer</b> · <i></i> déjà sur l\'accueil'
   },
@@ -170,7 +170,7 @@ var T = {
     sMore: 'Home Assistant, a cidade e as entidades: na página Home dentro do Vetro', sDl: 'A transferir os fundos…',
     S: { style: 'Estilo', set: 'Fundo', drift: 'Movimento lento', crossfade: 'Transição entre períodos', darkening: 'Escurecimento', wsrc: 'Tempo', unit: 'Unidades',
       labels: 'Nomes sob os ícones', live: 'Mosaico TV', audio: 'Mosaico Áudio', inputs: 'Linha de entradas', connectedOnly: 'Só entradas ligadas', ha: 'Cartões da casa', idle: 'Repouso após' },
-    V: { glass: 'Vetro', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Paisagem', abstract: 'Abstrato', own: 'As suas fotos', none: 'Nenhum', internet: 'Internet', ha: 'Home Assistant', off: 'Desligado',
+    V: { glass: 'Glass', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Paisagem', abstract: 'Abstrato', own: 'As suas fotos', none: 'Nenhum', internet: 'Internet', ha: 'Home Assistant', off: 'Desligado',
       yes: 'Sim', no: 'Não', never: 'Nunca', min: ' min' },
     allHelp: '<b>Mantenha OK premido</b> numa app para a <b>adicionar ao Início</b> ou <b>desinstalar</b> (se a TV o permitir); no Início, para a <b>mover</b> ou <b>tirar</b> · <i></i> já no Início'
   },
@@ -193,7 +193,7 @@ var T = {
     sMore: 'Home Assistant, Ort und Entitäten: auf der Home-Seite in Vetro', sDl: 'Hintergründe werden geladen…',
     S: { style: 'Stil', set: 'Hintergrund', drift: 'Langsame Bewegung', crossfade: 'Überblenden der Tageszeiten', darkening: 'Abdunkeln', wsrc: 'Wetter', unit: 'Einheit',
       labels: 'Namen unter Symbolen', live: 'TV-Kachel', audio: 'Audio-Kachel', inputs: 'Zeile Eingänge', connectedOnly: 'Nur verbundene Eingänge', ha: 'Smart-Home-Karten', idle: 'Ruhe nach' },
-    V: { glass: 'Vetro', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Landschaft', abstract: 'Abstrakt', own: 'Eigene Bilder', none: 'Keiner', internet: 'Internet', ha: 'Home Assistant', off: 'Aus',
+    V: { glass: 'Glass', minimal: 'Minimal', hearth: 'Hearth', landscape: 'Landschaft', abstract: 'Abstrakt', own: 'Eigene Bilder', none: 'Keiner', internet: 'Internet', ha: 'Home Assistant', off: 'Aus',
       yes: 'Ein', no: 'Aus', never: 'Nie', min: ' Min.' },
     allHelp: '<b>OK gedrückt halten</b>: App <b>zum Home hinzufügen</b> oder <b>deinstallieren</b> (wenn der TV es erlaubt); auf dem Home <b>verschieben</b> oder <b>entfernen</b> · <i></i> schon auf dem Home'
   }

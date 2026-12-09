@@ -13,6 +13,7 @@ dashboard shows under **Vetro Shards → Load plugin catalog**, the source of ev
 | [`bedtime`](plugins/bedtime) | Turn the TV off at set times or after a sleep timer, or open an app on a schedule | `exec` | piecifra |
 | [`eightbitdo-guide`](plugins/eightbitdo-guide) | Open Vetro with Guide on the Bluetooth 8BitDo Ultimate 2 Wireless; forward other buttons and axes | `exec` | augusto1024 |
 | [`home-assistant`](plugins/home-assistant) | A **Control center card** (Vetro 0.7.0): switch Home Assistant lights, switches, scenes and scripts from the TV's remote. The example Shard for the card API | none | andrearicci93 |
+| [`lumen`](plugins/lumen) | A Home screen for the Home key in the style of Glasshouse: clock, weather (Open-Meteo or Home Assistant), Home Assistant values and cards, apps and inputs over a wallpaper for each time of day. Needs its small TV app | `exec` | itsjustdeepred |
 | [`match-alerts`](plugins/match-alerts) | **NEWS** — sport (ESPN), weather (Open-Meteo), news (RSS/Google News) and civil-protection (IPMA/ANEPC) alerts through Notification Center, with a **Control center card** | none | mclaudiopt |
 | [`keyboard`](plugins/keyboard) | Text typing for system inputs, live 1080p screen preview, and full TV remote with navigation, volume, channel, playback and color keys | `exec` | abdoghanem2011 |
 | [`prometheus`](plugins/prometheus) | Prometheus metrics for the TV (CPU, memory, network, Wi-Fi signal, SoC temperature), `node_exporter` names | none | piecifra |
@@ -22,7 +23,6 @@ dashboard shows under **Vetro Shards → Load plugin catalog**, the source of ev
 | [`tv-reboot`](plugins/tv-reboot) | A button that restarts the TV; refuses while Samsung Home is disabled | `exec` | genesai |
 | [`tv-uptime`](plugins/tv-uptime) | How long the TV has been on | `exec` | andrearicci93 |
 | [`usb-ethernet`](plugins/usb-ethernet) | A USB Ethernet adapter (Realtek RTL8152/8153/8156 and branded ones) as the TV's wired connection after every restart; a page makes a report to widen support | `exec` | andrearicci93 |
-| [`vetro-home`](plugins/vetro-home) | A Home screen for the Home key in the style of Glasshouse: clock, weather (Open-Meteo or Home Assistant), Home Assistant values and cards, apps and inputs over a wallpaper for each time of day. Needs its small TV app | `exec` | itsjustdeepred |
 | [`vpn`](plugins/vpn) | WireGuard VPN on the TV: NordVPN or your own configs (any provider or server); kill switch, split tunnel | `exec` | piecifra |
 | [`youtube`](plugins/youtube) | **Ad-free YouTube**: Samsung's own YouTube with ads blocked, Shorts hidden and sponsors skipped (TizenTube + SponsorBlock), nothing installed on the TV | `exec` | andrearicci93 |
 
