@@ -3,6 +3,22 @@
   "version": 1,
   "plugins": [
     {
+      "id": "anynet",
+      "name": "Anynet+ inputs",
+      "version": "0.8.1",
+      "author": "sSpeaker",
+      "description": "The TV's inputs as a Control center card (CEC devices, also behind a soundbar, and plain HDMI ports), plus an HDMI-CEC log and frame sender.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/anynet-0.8.1.vplugin",
+      "sha256": "515848e092566b813766d7ccf8e050422ae46c99c57083febca8f92fed769742",
+      "size": 103644,
+      "controlCenter": {
+        "label": "Inputs"
+      }
+    },
+    {
       "id": "arc-fix",
       "name": "ARC receiver fix",
       "version": "0.1.0",
@@ -18,15 +34,15 @@
     {
       "id": "art-sql",
       "name": "Art SQL API",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": "bertrandom",
       "description": "Read-only SQL over HTTP (Datasette-style JSON) for the Art app's artapp.db, on its own LAN port with an API key. Uses the TV's sqlite3. No outbound connections.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/art-sql-0.1.1.vplugin",
-      "sha256": "5ee3fe9cf3b8412c80023dd7c6357cfa0d4a11d25f5c6fa15d0c9ed15c30f503",
-      "size": 63084
+      "url": "dist/art-sql-0.1.2.vplugin",
+      "sha256": "a9febaa17c711ad873495f329f257490346cc594861b406543c1359895682037",
+      "size": 64475
     },
     {
       "id": "bedtime",
