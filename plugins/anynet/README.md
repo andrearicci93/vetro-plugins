@@ -149,3 +149,5 @@ Shield and a PS5 behind an HDMI switch behind a Samsung soundbar on HDMI 3:
   on HDMI 3 and the row read `active` while no CEC device was the active source.
 - 0.8.1 with a PC (no CEC) added by hand as `3.1.1.0`, on a switch that follows `<Set Stream Path>` behind the soundbar
   on HDMI 3: OK on its card row brought the TV to HDMI 3 and the switch to the PC.
+- 0.8.2, the same PC: after the page had read the TV on HDMI 3 and the input was changed to HDMI 1 with the source
+  key, **Open** about 7 s later pressed the HDMI 3 key again and the TV went back to HDMI 3.
