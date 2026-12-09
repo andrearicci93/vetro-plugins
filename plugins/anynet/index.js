@@ -198,6 +198,12 @@ function parseFrame(text) {
     return bytes;
 }
 
+// Whether the TV is on HDMI <port> now. Only a fresh read counts: from the page, OK can come minutes after the
+// last read, and the input may have been changed with the remote since.
+function onPortNow(list, port, now) {
+    return !!list && now - list.at < FRESH_MS && list.current === 12 + port;
+}
+
 module.exports = function (ctx) {
     var VALUE_MODES = ['port', 'active', 'none'];
     var cfg = { audio: false, hide: [], labels: {}, bus: DEFAULT_BUS, order: [], value: 'port', tvRow: false, unplugged: false, remember: true, fallback: true, known: {}, manual: [] };
@@ -383,7 +389,7 @@ module.exports = function (ctx) {
         var pa = physAddr(addr);
         if (!pa) return Promise.resolve({ ok: false, note: 'Bad address' });
         var frame = [0x0F, 0x86].concat(pa.bytes);
-        var onPort = !!cache && cache.current === 12 + pa.port;
+        var onPort = onPortNow(cache, pa.port, Date.now());
         var key = onPort ? Promise.resolve('rc=0') : exec('/usr/bin/input_keyevent XF86DiscretHDMI' + pa.port + ' 2>&1; echo "rc=$?"', 10000);
         return key.then(function (out) {
             var m = /rc=(\d+)\s*$/.exec(out.trim());
@@ -834,4 +840,5 @@ module.exports = function (ctx) {
 
 // Pure helpers, for tests/anynet.test.cjs.
 module.exports.internals = { parseIs: parseIs, parseIi: parseIi, parseSiii: parseSiii, parseList: parseList, directPorts: directPorts,
-    parseFrame: parseFrame, snifferAddress: snifferAddress, keepNewest: keepNewest, physAddr: physAddr, manualList: manualList };
+    parseFrame: parseFrame, snifferAddress: snifferAddress, keepNewest: keepNewest, physAddr: physAddr, manualList: manualList,
+    onPortNow: onPortNow };

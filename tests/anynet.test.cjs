@@ -112,6 +112,16 @@ test('devices added by hand: named, one per address, at most eight', () => {
     assert.deepEqual(manualList('nope'), []);
 });
 
+test('a device added by hand: the HDMI key is skipped only when a fresh read shows the TV on that port', () => {
+    const {onPortNow} = internals;
+    const now = 1000000;
+    assert.equal(onPortNow({at: now - 1000, current: 15}, 3, now), true);
+    assert.equal(onPortNow({at: now - 1000, current: 14}, 3, now), false);
+    assert.equal(onPortNow({at: now - 5 * 60000, current: 15}, 3, now), false, 'minutes-old read');
+    assert.equal(onPortNow({at: 0, current: 15}, 3, now), false, 'read again after an OK');
+    assert.equal(onPortNow(null, 3, now), false);
+});
+
 test('a device added by hand is a row of the card, with its HDMI port', async () => {
     const factory = require(path.join(__dirname, '../plugins/anynet/index.js'));
     let config = {manual: [{name: 'PC', addr: '3.1.1.0'}], remember: false};
