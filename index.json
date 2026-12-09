@@ -245,6 +245,20 @@
       "signature": "XXyw1LWGap2YUmfcNCS7Ue8nQc+A5R3Hp5LRNd7ma83ydYo2KsG1VcMyJBGY31W+gXRW1tVWeH+k4KICUqVe8lx/d34UwNrDYj2+ZvNX89wXKY1PokChevf4m2V8C9JLkeUmXWsYHl1A09TQFCGFhdueqcgKwnH0Yk7RwxR0PQioMxXtSHAfR9CaNWF1YAfBd6h2Hsubht2dpFsuW9v57S42Gd9ofgtiXyz52osLMuFnZcMhHaANhvpXmhjqL/Bjy1q+3kLnYW3CKIZuyw4oSrTBnv0107SBHMrHqxAP4qDB24AJaR5X7Dlulyo1UkJL5+6G52WHB0LinZ1TajbQEEGFMSfcQJVL4w3QhYHPrkcHRA0JcYROnTvdDqTJuQkC38FajrWXAQcudFN/HzlSt+0P/I8auNyIQhVz+9H7P7XvPLQn7ummo5+BbclwheyJ417dVh9Kh3IWWuGhb6+nf9+GJIWoNFTtqENPh9+E4lX2CPNTOLa8ypc92WJS9/cQ"
     },
     {
+      "id": "wled-screen-sync",
+      "name": "Ambilight Studio",
+      "version": "0.9.11",
+      "author": "KalelAlx",
+      "description": "Discovers WLED controllers and syncs TV picture or TV audio to the selected controller.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/wled-screen-sync-0.9.11.vplugin",
+      "sha256": "ae1218262b7dcf4657f4b4f0e96ebd1bb2a8cac8d9ea0ec6e1915961f17c88bb",
+      "size": 277950,
+      "signature": "ZpiwW6o1kDTvWHECsRpLW+zTVaXkdGSLqXXI5XMq+ti6MBVr0CB0xXhAd0j1bMQkrP3Fq+/ZlgYavSWS/mVbb7908wJnXxkDo3y2tuGlKlMXwyPLlvFNG3aHcE+wzE4KbbLBZotQdH8ZMnp4t37sfj+efMqT1HAMW1JLGOAAMKijtdD2TLAr44Y8qKfetHa1PHusnYT3V4fa/KBhgLwIUKDO+mErKUlQq5DTyf8f8jMTNSObHk3+LyS1WY9rjWCfRdQc15jKcTikQWmp3FHBQnDLhD5r4YftFtdQj1VlNYD/EC+7Ka4RX8ctx48gcX/pC4GI/h5N/nH8eYHw2rzziJJ5du2uq+1S3Ax4LOhpM3kJEQCjb9ey+rXbAuefWLQkuPiclRHJGpk13QGRjqkncSq+KhI7YOXoEr9aYd6s34BM0aFF+giFI59sw2UXMJL1hMY9IZvVAtU7ZSxJnm2lrrHmSSt9ji3Aiewqj9CAoHrfaTzEpQLEOm2BQEmD3BIB"
+    },
+    {
       "id": "youtube",
       "name": "Ad-free YouTube",
       "version": "0.4.4",
