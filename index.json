@@ -98,6 +98,19 @@
       "size": 348673
     },
     {
+      "id": "lumen",
+      "name": "Lumen",
+      "version": "0.7.0",
+      "author": "itsjustdeepred",
+      "description": "Home key screen: clock, weather (Open-Meteo or Home Assistant), HA values and cards, apps and inputs over wallpapers from GitHub. Needs its TV app.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/lumen-0.7.0.vplugin",
+      "sha256": "96f50b435fd17655c5e4619133e45c1884472582e8075cf1770aeb7cd53dec12",
+      "size": 286879
+    },
+    {
       "id": "match-alerts",
       "name": "NEWS",
       "version": "0.5.49",
