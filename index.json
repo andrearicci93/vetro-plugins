@@ -5,19 +5,19 @@
     {
       "id": "anynet",
       "name": "Anynet+ inputs",
-      "version": "0.8.1",
+      "version": "0.8.2",
       "author": "sSpeaker",
       "description": "The TV's inputs as a Control center card (CEC devices, also behind a soundbar, and plain HDMI ports), plus an HDMI-CEC log and frame sender.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/anynet-0.8.1.vplugin",
-      "sha256": "515848e092566b813766d7ccf8e050422ae46c99c57083febca8f92fed769742",
-      "size": 103644,
+      "url": "dist/anynet-0.8.2.vplugin",
+      "sha256": "05769dc842370c8737bf5dd2306009e6de47435673c30204173b83cd190cf54c",
+      "size": 104214,
       "controlCenter": {
         "label": "Inputs"
       },
-      "signature": "XeLAyJi7sS6x6MKb0NUhYjNe8hL6j5yMFqo7/91qZlre8ad7DBUXwuLnGWJdOs44BQwrZM6CQbzNOX/cIbn5BpxR6nqbkmMx3M9EZtSX5gjCnlrKawuCh/P76QLW6ziN1aW0G6Uwsrcuy+pNf8mPlDtF+eJdWxgVlp0aQssuTgxfrnhJLxj5yplFtUKdiEFs8wYETMcf1R0XPJEPMzdApvSr1HwzzqnKpvPQK0lYZS7Y4owuJHv1atI4gqqKmjsv/9X9mN/386uqiPxezlyaxSUyGw6niqKcfa7UQUK1pEJ9mVxwmmQ6W+tYY8MHanQtSYHDpgq6tJrjCgQFGwzvwa9Du8c9iS1Bwg9mWwf+tYZoYSywfEeht3mj64/73LprlFwNOVimaeJe8TMzL++MSuWX4K73rDdY6qRpppyRbLeWTglsNhRNnrnw2TJX9w/uYADM4LZAGC0Nn9af/3WZ3SLuP4P9Tc74qvVlWphztuBHo7vq/Cvck9S5rZVtW0OI"
+      "signature": "ECw+6TFg/DmyIr0ohSN5oHs7JnZMNTUC+oxZZ6JCtVg9m1LuW97noCL2LJw1VnvRYJ+bheL6pbFNosV8WHFTpbYANXl4vRj7DUdPwW+zzmJQZtqDQpmcnqS8HlOxJ67SIiR1Y5/tb4CbV+4GiSLICVYaFNvaSoBgX5ESFstlmQ8bBD7WH9Lkum055na8NScANk5tQ0+pBJ7NexyWYo11mXtJ3gTpUifj9YDodGMhsbU+8STf7vh3OhQDjlMy1oi0cTPdooC3ilFPNunJrSvSIiCVyc+vCPzPvWELf17g2NgnS+cKInSwrOk7DJIG+nWx/5rQgXrNUGW8187rfsEH8v3iBsWk90+R/rC/pAlknIADLqPV75BhyU2DMP5OENxvRr6iDeLVFKiXPWq2pcNy9A5RE0LHEUBOIUubySs4o8NkhSX6AuBbQ/7ORLhVoEo8RyyV5dtK8e7J+19q8gyojVmsuON5nw7rLa2D999ZekW+sXLrK7a2iwMKBFwaCHYT"
     },
     {
       "id": "arc-fix",
