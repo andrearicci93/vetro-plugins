@@ -106,7 +106,7 @@ var VIEW_EVENTS = {
 };
 var LEAGUE_LOGOS = { 'por.1': '14' };   // ESPN league slug -> id of its logo (loaded at run time, never stored)
 function viewColour(c) { c = String(c == null ? '' : c).replace(/^#/, '').toLowerCase(); return /^[0-9a-f]{6}$/.test(c) ? c : ''; }
-function viewShort(t) { var s = String(t.short || '').replace(/s/g, '').slice(0, 4); return s || String(t.name || '').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase(); }
+function viewShort(t) { var s = String(t.short || '').replace(/\s/g, '').slice(0, 4); return s || String(t.name || '').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase(); }
 // `logoFor(id)` gives the address of a club emblem (or ''); `ex` is the event: { minute, side: 'home'|'away', league }.
 function matchView(m, kind, ex, logoFor) {
     ex = ex || {}; m = m || {};
