@@ -19,6 +19,24 @@ Shard** below copies the user's choices over in one step.
   and municipality and by level. Civil-protection warnings are sent with high priority, so the Notification Center can
   show them even during quiet hours.
 
+## Network and permissions
+
+No permissions (`permissions: []`), no `exec`, no downloaded code. The Shard talks to Notification Center on the TV
+(`127.0.0.1:8099`) and to:
+
+- Weather: `api.open-meteo.com`, `geocoding-api.open-meteo.com`, `api.ipma.pt`
+- Civil protection: `api.ipma.pt`, `prociv.gov.pt`, `api.fogos.pt`, `alertaportugal.pt`
+- News feeds (only the ones you switch on): `www.rtp.pt`, `feeds.feedburner.com`, `observador.pt`, `www.record.pt`, `maisfutebol.iol.pt`, `www.cmjornal.pt`, `feeds.bbci.co.uk`, `rss.cnn.com`, `feeds.skynews.com`, `rss.nytimes.com`, `feeds.a.dj.com`, `www.espn.com`, `news.google.com`
+- Source logos (image addresses only, fetched by Notification Center): `raw.githubusercontent.com`,
+  `upload.wikimedia.org`, `thumb.wikimedia.org`
+
+## What civil protection counts as current
+
+- **IPMA** warnings last until their own end time.
+- **ANEPC** (prociv.gov.pt) gives only a date: only notices dated today are kept. A notice from an earlier day that is
+  still in force is **not** sent.
+- **ANEPC, Fogos.pt and Alerta Portugal** notices stop being current one hour after the Shard first sees them.
+
 ## Configuration
 
 Saved in `ctx.config` under `news`, `weather`, `civ`, `lang`, `history.newsSeen`, `civMemory` and `weatherNotified`.
@@ -42,9 +60,9 @@ between Shards.
 
 ## Migrating from the old Shard
 
-Install this Shard (`news-alerts`) next to the old one, then copy the user's choices in one call. The body is either the
+Install this Shard (`news-alerts`), then copy the user's choices in one call. The body is either the
 whole object returned by the old Shard's `GET /plugins/match-alerts/api/state` (e.g. `{ "config": { ... } }`) or just its
-`config`. Only **`news`, `weather`, `civ` and `lang`** are taken; everything else (`football`, `sim`, `keys`, …) is
+`config`. Desporto 1.0.0 (`match-alerts`) still returns these stored blocks, so updating it first loses nothing. Only **`news`, `weather`, `civ` and `lang`** are taken; everything else (`football`, `sim`, `keys`, …) is
 ignored and no secret is ever accepted.
 
 ```
@@ -65,7 +83,5 @@ is migrated with `civ`).
 
 ## Build, install, test
 
-This Shard is built by the repository's `build.ps1 -Shard news` (or `-Shard all`, which installs News first). It is
-staged flat in `build/stage-news` and packed to `dist/news-alerts-1.0.0.vplugin`. The shared transport and scene
-builders are copied from `shared/` and verified by `check-shared.ps1`. Tests: `node news/tests/run.js`; syntax gate:
-`node scripts/es5-check.js`.
+From the repository root: `node scripts/build.cjs` packs the Shard, `node --test tests/news-alerts.test.cjs` runs its
+checks and `npm run test:runtime` the lifecycle smoke test. Install the `.vplugin` from the Vetro panel.
