@@ -20,7 +20,7 @@ Vetro dashboard sets the card up and has an **HDMI-CEC log** and a **frame sende
 | a CEC device from the TV's list (`PlayStation 5`, `SHIELD`) | its HDMI port, or `active` when it is the active source | `ConnectToDevice(name)`: the TV sends `<Set Stream Path>`, the device wakes up and becomes the active source, a CEC-aware switch on the way follows, the TV changes to its input |
 | a remembered CEC device the TV does not list now (it slept through the TV's start) | `not seen` | the same; when the TV refuses and the fallback is on, the device's HDMI port is selected instead |
 | an HDMI port with something plugged in and no CEC device | its name, `active` when shown | the port's source key (`XF86DiscretHDMI<n>`), as Vetro does for inputs |
-| a device added by hand (a PC behind a CEC switch), with its physical address | its HDMI port, or `active` after its OK while the TV stays on that port and no CEC device is active | the source key of the address's HDMI port (skipped when the TV is on it already), then 2 s later `<Set Stream Path>` from the TV to the address, sent twice 1.5 s apart, so a switch or soundbar on the way selects that input |
+| a device added by hand (a PC behind a CEC switch), with its physical address | its HDMI port, or `active` after its OK while the TV stays on that port and no CEC device is active | the source key of the address's HDMI port (skipped when a read from the last 4 s shows the TV on it already), then 2 s later `<Set Stream Path>` from the TV to the address, sent twice 1.5 s apart, so a switch or soundbar on the way selects that input |
 | `TV` (option) | `active` when the tuner is shown | the TV source key |
 
 The card is read when the Control center opens (one `busctl` round on the TV, at most 2.5 s; an older list is shown with
@@ -149,3 +149,5 @@ Shield and a PS5 behind an HDMI switch behind a Samsung soundbar on HDMI 3:
   on HDMI 3 and the row read `active` while no CEC device was the active source.
 - 0.8.1 with a PC (no CEC) added by hand as `3.1.1.0`, on a switch that follows `<Set Stream Path>` behind the soundbar
   on HDMI 3: OK on its card row brought the TV to HDMI 3 and the switch to the PC.
+- 0.8.2, the same PC: after the page had read the TV on HDMI 3 and the input was changed to HDMI 1 with the source
+  key, **Open** about 7 s later pressed the HDMI 3 key again and the TV went back to HDMI 3.
