@@ -62,6 +62,20 @@
       "signature": "H41j2f2tBPXZqbtGuxDliJbWDewDEocco9PFm3vxZskvXV3QNAOUk5NFShvoDOFMVwprcMBS8lriljdq04ypCLjixqQfuKud9LoVD0CdIG7PS75by02F+h8J2hWQVfGeM1gwfJ9+GQdjCgoeQq3AkLZ0t+R7MD+MqIbgMUENv0sHHHQriKMojhUcZf+YYHn0lpaSXfWjdg9hrjAPmCXpzT++aLxVkzZR+BCdhha895hycsoav/+b1bA/Jkzp/7eWCbDfxFwb1rqWlKlJK24hXCF/jjNJNq+cmCJFZ51j/TEU/RGpmLZDHqoNgSL826lqn/DHkslRual48j4i1p13uTN4vHXk4e6vODryZymAhWtF1ytziy5lmb+s2qYu5nsM7qVke0gCccPF16yWU8BKDjjCf97cHlahUuUFu7qxk/h2RNWLbTnBhCrfZzTiSFmA8SVAEk3htFkujugqsILyMPtsfCgatycSVk3ej3dMAjzrccOXJ74fv8tSSn11/ekx"
     },
     {
+      "id": "channels",
+      "name": "TV Channels",
+      "version": "1.0.0",
+      "author": "abdoghanem2011",
+      "description": "Browse and switch satellite and IP channels with frequency search, transponder details, and channel management.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/channels-1.0.0.vplugin",
+      "sha256": "c231d77471f3262057ccaa6063342339ef5fbb7ab906ed953758d53ad9f4f64e",
+      "size": 248429,
+      "signature": "GHzQFv6dN80uy1/8HyViKxLJLfQfnOvlfQS6jH2GR/vrpIP8nIPageaXBlotTVcQXV5DebFtRFymepq30CnQoBnpilRkI/9pKKSGZU495BWt9N66ig0gDrwgJjyogrDfHQnedGYW2yCAXzi7fP8xzem6ZIXd6ucxEyDFU7ySDjwrmia3EBTCLHhU6CcWYVZKllNyMa0BbsZrki5nAdA+QE0AD9JHwYwhhvlb64OJpGTOLnysyokbUELmDAEmVbh18zs0We4empk/za4U57q4riSwUEgAORH8JspvAImnya0cdDChDrPafkTa9gv0a47ryO5dqjMmRWi4XrMZd7s4CW7C70QAzevulz2jmsO3spUE5OgItplELo8WcH4G2nSXkswylwWRDV2Ro2LzlsH01PBcau4MbiWlkSzEKuHh3XHzEXa950k6JzBaq9Gr43k0IhWDqD1zK5jlCw6n0WGS/e3qDK9SZux04E1bUqBnPOB0TyR6JWbYxrOAX9pRE08w"
+    },
+    {
       "id": "eightbitdo-guide",
       "name": "8BitDo Guide",
       "version": "1.1.5",
