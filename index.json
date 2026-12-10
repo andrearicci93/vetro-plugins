@@ -5,15 +5,15 @@
     {
       "id": "anynet",
       "name": "Anynet+ inputs",
-      "version": "0.8.1",
+      "version": "0.8.2",
       "author": "sSpeaker",
       "description": "The TV's inputs as a Control center card (CEC devices, also behind a soundbar, and plain HDMI ports), plus an HDMI-CEC log and frame sender.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/anynet-0.8.1.vplugin",
-      "sha256": "515848e092566b813766d7ccf8e050422ae46c99c57083febca8f92fed769742",
-      "size": 103644,
+      "url": "dist/anynet-0.8.2.vplugin",
+      "sha256": "05769dc842370c8737bf5dd2306009e6de47435673c30204173b83cd190cf54c",
+      "size": 104214,
       "controlCenter": {
         "label": "Inputs"
       }
@@ -58,6 +58,19 @@
       "size": 24081
     },
     {
+      "id": "channels",
+      "name": "TV Channels",
+      "version": "1.0.0",
+      "author": "abdoghanem2011",
+      "description": "Browse and switch satellite and IP channels with frequency search, transponder details, and channel management.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/channels-1.0.0.vplugin",
+      "sha256": "c231d77471f3262057ccaa6063342339ef5fbb7ab906ed953758d53ad9f4f64e",
+      "size": 248429
+    },
+    {
       "id": "eightbitdo-guide",
       "name": "8BitDo Guide",
       "version": "1.1.5",
@@ -96,6 +109,19 @@
       "url": "dist/keyboard-1.2.0.vplugin",
       "sha256": "9397417506846cd19051f0517f5e7fc57a2a9c96768d356520c20249344731f5",
       "size": 348673
+    },
+    {
+      "id": "lumen",
+      "name": "Lumen",
+      "version": "0.7.0",
+      "author": "itsjustdeepred",
+      "description": "Home key screen: clock, weather (Open-Meteo or Home Assistant), HA values and cards, apps and inputs over wallpapers from GitHub. Needs its TV app.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/lumen-0.7.0.vplugin",
+      "sha256": "96f50b435fd17655c5e4619133e45c1884472582e8075cf1770aeb7cd53dec12",
+      "size": 286879
     },
     {
       "id": "match-alerts",
