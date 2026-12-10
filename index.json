@@ -263,8 +263,8 @@
         "exec"
       ],
       "url": "dist/wled-screen-sync-0.9.13.vplugin",
-      "sha256": "c7975a9ac78e18ec9fdc6059914ec02937d7e86867cfd08599cb952cf3ee6e27",
-      "size": 280995
+      "sha256": "01198aa42a6c70445e57d531ab573c9a947e75da9d14362e1760f1a7b25dbf93",
+      "size": 281736
     },
     {
       "id": "youtube",
