@@ -3,17 +3,46 @@
   "version": 1,
   "plugins": [
     {
+      "id": "anynet",
+      "name": "Anynet+ inputs",
+      "version": "0.8.2",
+      "author": "sSpeaker",
+      "description": "The TV's inputs as a Control center card (CEC devices, also behind a soundbar, and plain HDMI ports), plus an HDMI-CEC log and frame sender.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/anynet-0.8.2.vplugin",
+      "sha256": "05769dc842370c8737bf5dd2306009e6de47435673c30204173b83cd190cf54c",
+      "size": 104214,
+      "controlCenter": {
+        "label": "Inputs"
+      }
+    },
+    {
+      "id": "arc-fix",
+      "name": "ARC receiver fix",
+      "version": "0.1.0",
+      "author": "thalesv6",
+      "description": "Resets legacy HDMI ARC receivers stuck in \"Decoder Off\" when a movie starts Dolby Digital or DD+.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/arc-fix-0.1.0.vplugin",
+      "sha256": "23d709c961f134e4f5d940fdbf55b98da211b11b195dfdd0cf1625cd4bad46a9",
+      "size": 36373
+    },
+    {
       "id": "art-sql",
       "name": "Art SQL API",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": "bertrandom",
       "description": "Read-only SQL over HTTP (Datasette-style JSON) for the Art app's artapp.db, on its own LAN port with an API key. Uses the TV's sqlite3. No outbound connections.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/art-sql-0.1.1.vplugin",
-      "sha256": "5ee3fe9cf3b8412c80023dd7c6357cfa0d4a11d25f5c6fa15d0c9ed15c30f503",
-      "size": 63084
+      "url": "dist/art-sql-0.1.2.vplugin",
+      "sha256": "a9febaa17c711ad873495f329f257490346cc594861b406543c1359895682037",
+      "size": 64475
     },
     {
       "id": "bedtime",
@@ -57,13 +86,13 @@
     {
       "id": "home-assistant",
       "name": "Home Assistant",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": "andrearicci93",
       "description": "A Home Assistant card in Vetro's Control center for lights, switches, scenes and scripts. Talks only to the Home Assistant address you set (REST API).",
       "permissions": [],
-      "url": "dist/home-assistant-0.1.0.vplugin",
-      "sha256": "b6cc8eae731a3d2df052ec6c567986f98736e547962125de3a088111fb6fc3d0",
-      "size": 38242,
+      "url": "dist/home-assistant-0.1.1.vplugin",
+      "sha256": "0adb4e742b09d1e52de8c8a29a4f0fa47980bca0bab172a84710881f7ac5f08c",
+      "size": 38602,
       "controlCenter": {
         "label": "Home Assistant"
       }
@@ -71,26 +100,55 @@
     {
       "id": "keyboard",
       "name": "Keyboard & Remote",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "author": "abdoghanem2011",
-      "description": "Text input, live MJPEG/1080p screen preview, and full TV remote. Connects browser to TV port 8002 (WSS); streams via 127.0.0.1.",
+      "description": "Text input, live hardware/Wayland screen preview, and full TV remote. Connects browser to TV port 8002 (WSS); streams via 127.0.0.1.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/keyboard-1.1.0.vplugin",
-      "sha256": "7146f1297f23e0ab56ef9d158c4a73051fa9f0dfdd899640c179fa39f5ceb8c5",
-      "size": 195944
+      "url": "dist/keyboard-1.2.0.vplugin",
+      "sha256": "9397417506846cd19051f0517f5e7fc57a2a9c96768d356520c20249344731f5",
+      "size": 348673
+    },
+    {
+      "id": "lumen",
+      "name": "Lumen",
+      "version": "0.7.0",
+      "author": "itsjustdeepred",
+      "description": "Home key screen: clock, weather (Open-Meteo or Home Assistant), HA values and cards, apps and inputs over wallpapers from GitHub. Needs its TV app.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/lumen-0.7.0.vplugin",
+      "sha256": "96f50b435fd17655c5e4619133e45c1884472582e8075cf1770aeb7cd53dec12",
+      "size": 286879
+    },
+    {
+      "id": "match-alerts",
+      "name": "NEWS",
+      "version": "0.5.49",
+      "author": "mclaudiopt",
+      "description": "Sport (ESPN), weather (Open-Meteo), news (RSS/Google News) and civil-protection (IPMA/ANEPC) alerts on Samsung TVs via Notification Center.",
+      "permissions": [],
+      "url": "dist/match-alerts-0.5.49.vplugin",
+      "sha256": "c5a485a2be2685d9f86f541e9bb58da79a95ccd8107a53633ce3b202ab4d6665",
+      "size": 331281,
+      "controlCenter": {
+        "label": "NEWS"
+      }
     },
     {
       "id": "notification-center",
       "name": "Notification Center",
-      "version": "0.3.1",
+      "version": "0.6.1",
       "author": "mclaudiopt",
-      "description": "Show LAN notifications as native TV banners via a companion app. Talks to Vetro on 127.0.0.1:8099 and fetches a sender's image/wallpaper URL only if sent.",
-      "permissions": [],
-      "url": "dist/notification-center-0.3.1.vplugin",
-      "sha256": "4cce53854f29c856523c39c4309f2dbd80c6f5b62fdf8c01a9aa61676d47ee11",
-      "size": 333147
+      "description": "Native TV banners for notifications from any LAN device, with optional sounds. Runs one fixed paplay command; fetches a sender's image URL only if sent.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/notification-center-0.6.1.vplugin",
+      "sha256": "b5058d089b227c3aee55b39aca3857c6ba50a9b8e270de4e695a04b487bb1060",
+      "size": 369315
     },
     {
       "id": "prometheus",
@@ -196,17 +254,30 @@
       "size": 141552
     },
     {
+      "id": "wled-screen-sync",
+      "name": "Ambilight Studio",
+      "version": "0.9.11",
+      "author": "KalelAlx",
+      "description": "Discovers WLED controllers and syncs TV picture or TV audio to the selected controller.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/wled-screen-sync-0.9.11.vplugin",
+      "sha256": "ae1218262b7dcf4657f4b4f0e96ebd1bb2a8cac8d9ea0ec6e1915961f17c88bb",
+      "size": 277950
+    },
+    {
       "id": "youtube",
       "name": "Ad-free YouTube",
-      "version": "0.4.2",
+      "version": "0.5.0",
       "author": "andrearicci93",
       "description": "Samsung's own YouTube with ads blocked, Shorts hidden and sponsors skipped (TizenTube). Local proxy; fetches one pinned script from cdn.jsdelivr.net.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/youtube-0.4.2.vplugin",
-      "sha256": "8fedd4d490cd5b5517e22b835d97f58d8027d4c0512eb4aa3c8e97ed59ea58a0",
-      "size": 95441,
+      "url": "dist/youtube-0.5.0.vplugin",
+      "sha256": "a518345e172800bfc091a5205fa51f5b04c34ff392a1ffe7945614adbcbc6636",
+      "size": 249353,
       "intercepts": [
         {
           "appId": "com.samsung.tv.cobalt-yt",
