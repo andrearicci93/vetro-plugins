@@ -105,6 +105,20 @@
       "signature": "a6m7ROZlFioAqsgyA9ExzHmYK7wSD//L5UtuT+7MUVkQ/8d4o5t/jLz+F32ZhJprCP3qiJohqRmpCaA5OP+nt4+fQptOJacRBZFP81R7S46+tkDJ7SIXY3G+y9+x7MyMLmZnyUQ3C18cLsdTcKOy9bHXEKpGCFDK7TMRRnhv65R6Fqlc+AOkYjLSbplvkaA9QLiK4YLWUUDV4hZXzVUBmdzNNLqGpc12wvDBVFkS/63KtPSQfG+AVE+JpVygQToj5i4eD+xfuCiLt4Euv15MZQfARbF2o72Qv99Hq/rmfcPhkSg0hY28dPw7CbELcBhkppndDsA9YRoy6v81zN21joDvIgMURO+5/+QgW+4TxzhEF2c1rLZg/NswcVH0PgPF/pTjNrAsV6GlssTD5CqFouGeWNdK7jnOTxYtOPPHxvbxLIzoNAtTN2xJije+1e0KIQdYLhQ+d/eirPUpec3R3IK1CsetZ6LdlC+4ej0/xKPa9esUEbnwc1aeDAX6K4/x"
     },
     {
+      "id": "lumen",
+      "name": "Lumen",
+      "version": "0.7.0",
+      "author": "itsjustdeepred",
+      "description": "Home key screen: clock, weather (Open-Meteo or Home Assistant), HA values and cards, apps and inputs over wallpapers from GitHub. Needs its TV app.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/lumen-0.7.0.vplugin",
+      "sha256": "96f50b435fd17655c5e4619133e45c1884472582e8075cf1770aeb7cd53dec12",
+      "size": 286879,
+      "signature": "Xk5Dijry7rb054MDpNB5mHnuVDbIrGi86nk5rmL5OvUnGOYJuE1UM7FeZmJPGSGEAl5kqHT/+xs0X8tbbeCnDUuB/rBWYXucP8YOmfh4sDCheJWPOOmIoZZFuL2JumGO/9EW2iM00W4F4Cu8k33K/oJil6U/Sj6N3nrSrAIAZaMy/z/0yEEef0Nu94KGGiWHt5igSHfO7mwFYNk978heO+MDVQUzJdN9piaWCSD+9aeCuDT5kV/Psy9TpxozqPg1V04/vX1OXL+oiGl34Ss5RWhKLGEskCuBNcWaTwLMR7A9HUXG6mWoo7dm8EBo7VhA1YqJCe6aFNHxSHkMp2yJILs8ZdGTh/AS62NSOr/GIXUVEea+mJTZjJZuzxXp2fWC8QZjJNyw1RDeyvffke3hxveHG+S0qb92aTPIy+afh/uhkvTUqd936I6UXcz6CtzCd/9LWy010Xaa53klKU9dvqkloTXvnDYcKBsI7WMx1oP/5JGQgU7VTTSSKwS19FgM"
+    },
+    {
       "id": "match-alerts",
       "name": "NEWS",
       "version": "0.5.49",
