@@ -12,8 +12,10 @@ dashboard shows under **Vetro Shards → Load plugin catalog**, the source of ev
 | [`arc-fix`](plugins/arc-fix) | Resets an older HDMI ARC receiver (such as the Yamaha RX-V375) that goes silent when a movie switches from PCM to Dolby | `exec` | thalesv6 |
 | [`art-sql`](plugins/art-sql) | Read-only SQL API (Datasette-style JSON) over the Art app's database, for other apps on your network | `exec` | bertrandom |
 | [`bedtime`](plugins/bedtime) | Turn the TV off at set times or after a sleep timer, or open an app on a schedule | `exec` | piecifra |
+| [`channels`](plugins/channels) | Browse and switch satellite and IP channels with frequency search and channel management | `exec` | abdoghanem2011 |
 | [`eightbitdo-guide`](plugins/eightbitdo-guide) | Open Vetro with Guide on the Bluetooth 8BitDo Ultimate 2 Wireless; forward other buttons and axes | `exec` | augusto1024 |
 | [`home-assistant`](plugins/home-assistant) | A **Control center card** (Vetro 0.7.0): switch Home Assistant lights, switches, scenes and scripts from the TV's remote. The example Shard for the card API | none | andrearicci93 |
+| [`lumen`](plugins/lumen) | A Home screen for the Home key in the style of Glasshouse: clock, weather (Open-Meteo or Home Assistant), Home Assistant values and cards, apps and inputs over a wallpaper for each time of day. Needs its small TV app | `exec` | itsjustdeepred |
 | [`match-alerts`](plugins/match-alerts) | **Desporto** — football (ESPN / API-Football): goals, cards, substitutions and the next-fixture warning as banners and scenes through Notification Center, with a **Control center card**. News, weather and civil protection moved out; other sports removed | none | mclaudiopt |
 | [`keyboard`](plugins/keyboard) | Text typing for system inputs, live 1080p screen preview, and full TV remote with navigation, volume, channel, playback and color keys | `exec` | abdoghanem2011 |
 | [`prometheus`](plugins/prometheus) | Prometheus metrics for the TV (CPU, memory, network, Wi-Fi signal, SoC temperature), `node_exporter` names | none | piecifra |
