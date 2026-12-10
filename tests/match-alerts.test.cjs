@@ -71,3 +71,14 @@ test('test-club crest is built only from the club id', async () => {
     assert.ok(club.logo.indexOf('evil') < 0, 'the logo from the config is ignored');
   });
 });
+
+test('state still returns the stored news, weather and civ blocks for the News migration', async () => {
+  const stored = {
+    news: { feeds: ['rtp', 'bbc'] }, weather: { places: [{ id: 'porto' }] }, civ: { enabled: true, district: 'PTO' },
+    keys: { apifootball: 'secret-key' }
+  };
+  const shard = make(JSON.parse(JSON.stringify(stored)));
+  const state = await get(shard, 'state');
+  ['news', 'weather', 'civ'].forEach(name => assert.deepEqual(state.config[name], stored[name], name));
+  assert.ok(JSON.stringify(state).indexOf('secret-key') < 0);
+});

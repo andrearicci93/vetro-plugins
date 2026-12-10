@@ -9,6 +9,15 @@ at runtime.
 an existing installation keeps all of its configuration (followed clubs, alerts, the API-Football key, the goal layout)
 without any migration step. The other half is **News** (id `news-alerts`): news, weather and civil protection.
 
+## If you are updating from NEWS 0.5.x, read this
+
+- **Install News (`news-alerts`)** for news, weather and civil protection: this Shard no longer does them. Your saved
+  settings for them are kept, and `GET api/state` still returns them read-only so News can migrate them (before or after
+  this update).
+- **NBA, MLB, NHL, NFL and F1 are removed**, and the picks you saved for them are deleted the first time you save.
+- **Sounds change**: 0.5.49 played `reward` for sport events. A saved "on" is now `soft`, and a fresh install sends no
+  sound (the Notification Center decides). Pick the sound you want in the panel.
+
 ## What it does
 
 - **Clubs**: follow up to 3 clubs at once, each with its own competition list and alert switches. A competition is
@@ -20,6 +29,12 @@ without any migration step. The other half is **News** (id `news-alerts`): news,
 - **Goal scenes**: the event can be drawn as a scene (bar, corner or bottom) when the Notification Center offers it;
   the plain banner is always built too, so an old hub still shows the alert.
 - **Goal simulation**: a test button per club, silent, so you can check the look without waiting for a match.
+
+## Network and permissions
+
+No permissions (`permissions: []`), no `exec`, no downloaded code. The Shard talks to Notification Center on the TV
+(`127.0.0.1:8099`) and to `site.api.espn.com` (scores), `a.espncdn.com` (crest image addresses) and, only if you save a
+key, `v3.football.api-sports.io`.
 
 ## Configuration
 
@@ -44,7 +59,5 @@ simulation clubs), `keys.apifootball` and `history.last`/`history.seenEvent`. Th
 
 ## Build, install, test
 
-This Shard is built by the repository's `build.ps1 -Shard desporto` (or `-Shard all`). It is staged flat in
-`build/stage-desporto` and packed to `dist/match-alerts-1.0.0.vplugin`. The shared transport and scene builder are
-copied from `shared/` and verified by `check-shared.ps1`. Tests: `node desporto/tests/run.js`; syntax gate:
-`node scripts/es5-check.js`.
+From the repository root: `node scripts/build.cjs` packs the Shard, `node --test tests/match-alerts.test.cjs` runs its
+checks and `npm run test:runtime` the lifecycle smoke test. Install the `.vplugin` from the Vetro panel.
