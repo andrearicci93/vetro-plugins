@@ -1,0 +1,9 @@
+{
+  "id": "vetro-homekit-remote",
+  "apiVersion": 1,
+  "name": "HomeKit Remote",
+  "version": "0.1.6",
+  "description": "Apple Home television remote for navigation, playback, volume and mute while the TV is on.",
+  "permissions": ["exec"],
+  "ui": {"label": "HomeKit Remote"}
+}
