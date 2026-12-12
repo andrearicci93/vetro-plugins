@@ -34,15 +34,15 @@
     {
       "id": "arn0",
       "name": "Arn0+",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": "dx616b",
       "description": "Turns the TV panel off when Arn0+ asks, using Vetro's root agent and Samsung's display service. No network access.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/arn0-0.1.1.vplugin",
-      "sha256": "19367a7f3a3aa7539234abef584e63ff3964d1ad8fb1041c7bf13a0f30d1b39c",
-      "size": 4295
+      "url": "dist/arn0-0.1.2.vplugin",
+      "sha256": "06c8cafe228ab550f34a10d75819692548bd53d8bfb4bc4df74a9f44b08f0085",
+      "size": 5440
     },
     {
       "id": "art-sql",

@@ -41,10 +41,22 @@ test('POST off runs only the fixed age-guarded Picture Off command and reports s
     assert.match(f.calls[0].command, /ChangeState s lcdoff$/);
     assert.doesNotMatch(f.calls[0].command, /ignore this/);
     assert.equal(f.output.status, 200);
-    assert.deepEqual(response(f.output), { ok: true });
+    assert.deepEqual(response(f.output), { ok: true, state: 'off' });
 });
 
-test('status reports version and last result; unrelated routes are left alone', async function () {
+test('POST wake records awake without executing a root command', function () {
+    var f = setup(function () { throw new Error('wake must not execute a command'); });
+    var resumed = false;
+    var handled = f.shard.route({ method: 'POST', resume: function () { resumed = true; } }, f.res, 'wake');
+
+    assert.equal(handled, true);
+    assert.equal(resumed, true);
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.output.status, 200);
+    assert.deepEqual(response(f.output), { ok: true, state: 'awake' });
+});
+
+test('status reports version, current state and last action; unrelated routes are left alone', async function () {
     var f = setup(function () { return Promise.resolve({ stdout: 'i 0', exit_code: 0 }); });
     assert.equal(f.shard.route({ method: 'POST' }, f.res, 'off'), true);
     await new Promise(setImmediate);
@@ -53,11 +65,18 @@ test('status reports version and last result; unrelated routes are left alone', 
     assert.equal(f.shard.route({ method: 'GET' }, statusRes, 'status'), true);
     var status = JSON.parse(statusRes.body);
     assert.equal(status.ok, true);
-    assert.equal(status.version, '0.1.1');
+    assert.equal(status.version, '0.1.2');
+    assert.equal(status.state, 'off');
+    assert.equal(status.last.action, 'off');
     assert.equal(status.last.ok, true);
     assert.equal(typeof status.last.at, 'number');
+
     assert.equal(f.shard.route({ method: 'GET' }, statusRes, 'off'), false);
     assert.equal(f.shard.route({ method: 'POST' }, statusRes, 'unknown'), false);
+    assert.equal(f.shard.route({ method: 'POST' }, statusRes, 'status'), false);
+
+    assert.equal(f.shard.route({ method: 'POST' }, statusRes, 'wake'), true);
+    assert.equal(f.shard.status().state, 'awake');
 });
 
 test('a refused command and an unavailable agent are reported as failures', async function () {
