@@ -21,3 +21,7 @@ The sandboxed Shard iframe does not carry the dashboard cookie. The proposed Vet
 The accompanying prototype checks cover the runtime gate, PIN generation and reuse, and the QR decision with simulated host authorization. They passed on Node 4.4.7, 12.4.0, and 20.18.1, and parse as ES5. Run them with node check.cjs from this directory.
 
 Before proposing a catalog entry, agree on packaging and the Vetro host API, integrate and test the real signed-in QR flow, and test discovery, pairing, commands, and lifecycle on additional TVs. This draft adds no installable Shard or catalog changes.
+
+## Accessory name
+
+Use **Samsung TV** as the default name advertised to Apple Home and the iPhone remote. The installed preview v0.1.4 keeps the existing HomeKit identity and pairing when changing the name. Users can still set their own accessory name in Apple Home.
