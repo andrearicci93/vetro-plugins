@@ -206,7 +206,7 @@ module.exports = function(ctx) {
             },function(e){stopFailed(generation,e);throw e;});
         } else throw Error('Unknown capture action');
     }
-    var buttons=require('./ha-buttons')(captureAction);
+    var buttons=require('./ha-buttons')(captureAction,null,path.join(runtimeDir,'mqtt-cleanup.json'));
     function syncMode(next,previous){
         buttons.enable(active && next.HaButtons===true);
         if(next.Wled===previous.Wled)return;

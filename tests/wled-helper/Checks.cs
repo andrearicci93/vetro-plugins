@@ -152,6 +152,22 @@ class Checks
         Console.WriteLine("PASS sampler family selection, partial APIs and picture fallback");
     }
 
+    static void PrimaryChecks(string tmp)
+    {
+        var method=typeof(WledAmbiPpi).GetMethod("ReadPattern",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+        var map=typeof(WledAmbiPpi).GetMethod("MapStrip",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+        var config=new Tuning {Leds=4,TopCount=1,BottomCount=1,LeftCount=1,RightCount=1,Brightness=100};
+        var layout=map.Invoke(null,new object[]{config});
+        string path=System.IO.Path.Combine(tmp,"calibration");
+        foreach(int saturation in new[]{0,10,100,200})
+        for(int step=1;step<=3;step++){
+            System.IO.File.WriteAllText(path,(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+10000)+" "+step+" 100 100 100 100 "+saturation);
+            var rgb=(byte[])method.Invoke(null,new object[]{path,config,layout});
+            Require(rgb.Length==12);
+            for(int i=0;i<rgb.Length;i++)Require(rgb[i]==(i%3==step-1?160:0));
+        }
+        Console.WriteLine("PASS isolated RGB tests independent of saturation");
+    }
     static void OutputChecks()
     {
         var entry=typeof(WledAmbiPpi).GetMethod("Main",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
@@ -311,7 +327,7 @@ class Checks
     static void Main()
     {
         string tmp=Directory.CreateTempSubdirectory().FullName;
-        try {HybridChecks();SamplerBackoffAndInterpolation();SamplerCompatibility();OutputChecks();CombinedDynamics();Identity(tmp);Ownership();TuningAndRuntimeSafety(tmp);Console.WriteLine("PASS device identity, tuning safety, and single-owner capture lifecycle");}
+        try {HybridChecks();SamplerBackoffAndInterpolation();SamplerCompatibility();OutputChecks();PrimaryChecks(tmp);CombinedDynamics();Identity(tmp);Ownership();TuningAndRuntimeSafety(tmp);Console.WriteLine("PASS device identity, tuning safety, and single-owner capture lifecycle");}
         finally {Directory.Delete(tmp,true);}
     }
 }

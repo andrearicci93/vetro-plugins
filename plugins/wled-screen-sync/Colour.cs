@@ -1838,7 +1838,8 @@ internal static class WledAmbiPpi
                     rgb[j]=160;rgb[j+1]=104;rgb[j+2]=72;
                 }else rgb[j]=rgb[j+1]=rgb[j+2]=(byte)(v[0]==4?160:GrayStep(index++,enabled,levels));
             }
-            if(v[0]==8)test.ApplyAudio(rgb);else test.Apply(rgb);
+            // Primaries and edge markers must isolate channels even at zero picture saturation.
+            if(v[0]<=3 || v[0]==8)test.ApplyAudio(rgb);else test.Apply(rgb);
             return rgb;
         }catch(IOException){return null;}
         catch(UnauthorizedAccessException){return null;}

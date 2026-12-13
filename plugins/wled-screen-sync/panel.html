@@ -498,7 +498,7 @@ function live(){
  request('live').then(function(data){
   var text=data.stdout||'';
 
-  el('diagnostics').textContent=(text||'Waiting for capture…')+(saved.HaButtons?'\nHome Assistant MQTT · '+(data.mqtt||'Checking'):'');
+  el('diagnostics').textContent=(text||'Waiting for capture…')+(saved.HaButtons||data.mqtt==='Waiting to remove MQTT buttons'?'\nHome Assistant MQTT · '+(data.mqtt||'Checking'):'');
   metric(text,/(\d+) regions/,'zones');metric(text,/capture ([\d.]+)\/s/,'fps');metric(text,/changed ([\d.]+)\/s/,'changes');
   var audio=text.match(/audio level (\d+)/)||text.match(/audio rms (\d+)/)||text.match(/audio (\d+)/);
   if(audio)el('audioLevel').textContent=audio[1]+'/255';

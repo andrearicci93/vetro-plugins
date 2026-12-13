@@ -35,6 +35,8 @@ Connect Vetro to your broker under Home Assistant in the TV dashboard and enable
 
 The command topic is `<Vetro prefix>/<Vetro identity>/ambilight/set`. Send `start`, `stop` or `restart` without retention. Availability is at `<Vetro prefix>/<Vetro identity>/ambilight/availability`. Restrict command publishing to trusted clients. Retained replays, duplicate deliveries and commands while another is running or within 500 ms are ignored. Disable the toggle while connected to remove discovery records.
 
+If buttons are turned off while the broker is unreachable, the running plugin retries removal every 10 seconds without handling commands. After a plugin restart, cleanup resumes when Vetro has the matching broker and device configured. Only a fingerprint is stored. Keep the plugin installed until cleanup finishes.
+
 Vetro's shard API does not expose its MQTT connection. This optional integration depends on Vetro's installed service modules at `/opt/usr/apps/vetrotvapp/res/wgt/service/`. It opens a separate client using the TV’s saved broker and TLS settings with its own client ID. Credentials are never copied into shard settings. A Vetro update that moves or changes those modules could require an adapter update. Capture remains available without MQTT.
 
 ## Picture capture

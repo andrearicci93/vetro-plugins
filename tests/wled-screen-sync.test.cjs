@@ -436,3 +436,43 @@ test('upgrading a configured strip skips setup and preserves saved counts',async
     assert.equal(h.ctx.config.get().TopCount,85);
     await route.stop();
 });
+
+test('offline MQTT removal retries the original broker and never accepts commands',async t=>{
+    const cfg={host:'original',clientId:'tv',password:'private'},clients=[],actions=[];
+    const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'mqtt-check-')),'pending');
+    t.after(()=>fs.rmSync(path.dirname(file),{recursive:true,force:true}));
+    let tick,online=true;
+    t.mock.method(global,'setInterval',fn=>{tick=fn;return 1;});
+    t.mock.method(global,'clearInterval',()=>{tick=null;});
+    class Client extends events.EventEmitter{
+        constructor(opts){super();this.opts=opts;this.sent=[];clients.push(this);}
+        connect(){this.emit(online?'connect':'close');}
+        subscribe(topic){this.emit('subscribed',{topic,accepted:true});}
+        publish(topic,value,opts){this.sent.push({topic,value,opts});}
+        close(){this.closed=true;}
+    }
+    const create=()=>require('../plugins/wled-screen-sync/ha-buttons')(a=>actions.push(a),()=>({read:()=>cfg,Client}),file);
+    const bridge=create();
+    bridge.enable(true);
+    const first=clients[0];
+    online=false;first.emit('close');tick();
+    bridge.enable(false);
+    assert.match(bridge.status(),/remove/);
+    assert(!fs.readFileSync(file,'utf8').includes(cfg.password));
+    cfg.host='replacement';online=true;tick();
+    const cleanup=clients.at(-1);
+    assert.equal(cleanup.opts.host,'original');
+    assert.deepEqual(cleanup.sent.slice(1).map(p=>p.topic),first.sent.slice(0,3).map(p=>p.topic));
+    assert(cleanup.sent.slice(1).every(p=>p.value===''&&p.opts.retain));
+    assert.equal(cleanup.sent[0].value,'offline');
+    assert(cleanup.closed&&!tick);
+    cleanup.emit('message',{topic:'vetro/tv/ambilight/set',payload:Buffer.from('start')});
+    assert.deepEqual(actions,[]);
+    bridge.enable(true);
+    online=false;clients.at(-1).emit('close');bridge.enable(false);bridge.stop();
+    const restored=create();online=true;restored.enable(false);
+    assert.equal(clients.at(-1).sent.length,4);
+    assert.equal(restored.status(),'Off');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')),[]);
+    restored.stop();
+});
