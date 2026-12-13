@@ -1460,7 +1460,7 @@ internal static class WledAmbiPpi
                 try {
                     bool previewDue = now >= nextPreview;
                     byte[] preview = previewDue ? new byte[48 * 3] : null;
-                    bool pictureReadyForOutput = pattern!=null || !WantsPicture(config) || pictureFrameReady;
+                    bool pictureReadyForOutput = config.Sync && (pattern!=null || !WantsPicture(config) || pictureFrameReady);
                     if (config.Wled != "127.0.0.1" && pictureReadyForOutput)
                     {
                         if (endpoint == null || destination != config.Wled || endpoint.Port != port)

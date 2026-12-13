@@ -206,9 +206,14 @@ module.exports = function(ctx) {
             },function(e){stopFailed(generation,e);throw e;});
         } else throw Error('Unknown capture action');
     }
-    var buttons=require('./ha-buttons')(captureAction,null,path.join(runtimeDir,'mqtt-cleanup.json'));
+    var buttons=require('./ha-buttons')(captureAction,null,path.join(runtimeDir,'mqtt-cleanup.json'),{
+        read:function(){return settingsRoute.values();},
+        write:function(patch){return settingsRoute.remote(patch);}
+    });
     function syncMode(next,previous){
         buttons.enable(active && next.HaButtons===true);
+        buttons.publishState(next);
+        if(!next.Sync)try{fs.unlinkSync(calibration);}catch(e){}
         if(next.Wled===previous.Wled)return;
         try{fs.unlinkSync(calibration);}catch(e){}
         if(!hasTarget()){
@@ -218,7 +223,7 @@ module.exports = function(ctx) {
             return queue(stopUnit).catch(function(e){stopFailed(generation,e);});
         }else if(active && captureEnabled){resetBudget();tickRuntime();check(true);}
     }
-    var settingsRoute = require("./settings.js")(ctx,function(){return Object.assign({},detail,{mqtt:buttons.status()});},syncMode);
+    var settingsRoute = require("./settings.js")(ctx,function(){return Object.assign({},detail,{mqtt:buttons.status(),controls:buttons.values()});},syncMode);
     function json(res,value,code) {
         res.writeHead(code || 200,{'Content-Type':'application/json','Cache-Control':'no-store'});
         res.end(JSON.stringify(value));
@@ -251,6 +256,7 @@ module.exports = function(ctx) {
                         if(fs.existsSync(calibration))fs.unlinkSync(calibration);
                     }else{
                         if(!shouldRun())throw Error('Start capture before calibration');
+                        if(settings().Sync===false)throw Error('Enable Sync output before calibration');
                         var limits=[8,150,150,150,250,200], draft=data.values;
                         if(data.step===7)limits.push(1000);
                         if(!Array.isArray(draft)||draft.length!==limits.length-1 ||

@@ -29,11 +29,29 @@ Choose a profile under Lighting in either screen mode, then apply settings. Prof
 
 Blending softens adjacent colors around corners. At 100% it averages all enabled LEDs after calibration. Minimum glow adds calibrated neutral light in dark areas. Set it to zero for true black. With either slider active, smoothing also covers audio accents. Existing Zen settings migrate to these three sliders.
 
-## Home Assistant capture buttons
+## Home Assistant MQTT controls
 
-Connect Vetro to your broker under Home Assistant in the TV dashboard and enable MQTT discovery in Home Assistant. In Ambilight Studio, turn on **Advanced → Connections → Home Assistant MQTT buttons** and apply settings. Look under the Vetro TV device for **Ambilight Start**, **Ambilight Stop** and **Ambilight Restart**. The buttons run the same actions as the panel. Stop leaves the shard and command listener running. Restart restarts capture only. Check Advanced capture diagnostics for the MQTT connection state.
+Connect Vetro to your broker under Home Assistant in the TV dashboard and enable MQTT discovery in Home Assistant. In Ambilight Studio, turn on **Advanced → Connections → Home Assistant MQTT controls** and apply settings. Look under the Vetro TV device for **Ambilight Start**, **Ambilight Stop** and **Ambilight Restart**. The buttons run the same actions as the panel. Stop leaves the shard and command listener running. Restart restarts capture only. Check Advanced capture diagnostics for the MQTT connection state.
 
-The command topic is `<Vetro prefix>/<Vetro identity>/ambilight/set`. Send `start`, `stop` or `restart` without retention. Availability is at `<Vetro prefix>/<Vetro identity>/ambilight/availability`. Restrict command publishing to trusted clients. Retained replays, duplicate deliveries and commands while another is running or within 500 ms are ignored. Disable the toggle while connected to remove discovery records.
+**Ambilight Sync** controls the outgoing LED stream independently of capture. OFF stops DDP and DNRGB packets, including calibration patterns. WLED exits realtime mode after its configured timeout and can resume a local effect. ON resumes sending from a running helper. It does not start stopped capture or change WLED power. Sync defaults to on and survives restarts. The same switch is under Lighting.
+
+Home Assistant discovers the three buttons, one switch, three selectors and six number controls. The base topic is `<Vetro prefix>/<Vetro identity>/ambilight`. Publish commands without retention to `<base>/set`. A retained JSON snapshot at `<base>/state` reports the saved settings. Availability at `<base>/availability` describes the MQTT connection. Selectors accept either the displayed option or its internal key.
+
+| Control | Example payload | Range or options |
+| --- | --- | --- |
+| Sync | `sync=OFF` | ON, OFF |
+| Capture buttons | `restart` | start, stop, restart |
+| Lighting mode | `mode=screen-audio` | screen, screen-audio, tv-audio |
+| Capture source | `source=hybrid` | auto, hybrid, sampler |
+| Audio profile | `audio_profile=music` | impact, balanced, music, custom |
+| Brightness | `brightness=70` | 0–100% |
+| Saturation | `saturation=115` | 0–200% |
+| Smoothing | `smoothing=300` | 0–3000 ms |
+| Color blending | `blend=35` | 0–100% |
+| Minimum glow | `glow=10` | 0–100% |
+| Audio intensity | `audio_intensity=45` | 0–100% in combined mode |
+
+Only trusted clients should publish commands. The client ignores retained replays and duplicate deliveries. Capture buttons have a 500 ms cooldown and ignore presses during another capture action. Setting changes use the panel's serialized validation and save path. Changing the lighting mode or source may reconfigure capture. Use Sync for output-only automation.
 
 If buttons are turned off while the broker is unreachable, the running plugin retries removal every 10 seconds without handling commands. After a plugin restart, cleanup resumes when Vetro has the matching broker and device configured. Only a fingerprint is stored. Keep the plugin installed until cleanup finishes.
 

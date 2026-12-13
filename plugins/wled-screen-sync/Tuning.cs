@@ -41,6 +41,7 @@ internal sealed class Tuning
     [DataMember(IsRequired=true)] public int Leds = 538;
     [DataMember(IsRequired=true)] public int Zones = 512;
     [DataMember(IsRequired=true)] public string ZonesMode = "match";
+    [DataMember] public bool Sync = true;
     [DataMember] public string Lighting = "screen";
     [DataMember] public bool ImmediatePicture;
     [DataMember] public string Protocol = "ddp";
@@ -81,6 +82,7 @@ internal sealed class Tuning
     [OnDeserializing]
     private void OnDeserializing(StreamingContext context)
     {
+        Sync = true;
         Lighting = "screen";
         Protocol = "ddp";
         CustomThreshold = 29;

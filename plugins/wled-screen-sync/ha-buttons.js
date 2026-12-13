@@ -6,10 +6,81 @@ function runtime(){
     var bridge=require(service+'mqtt-bridge.js');
     return {read:bridge.readConfig,Client:require(service+'mqtt.js').MqttClient};
 }
-module.exports=function(action,load,storage){
+module.exports=function(action,load,storage,settings){
     var client=null,timer=null,key=null,status='Off',ready=false,busy=false,last=0;
     var command='',availability='',discovery=[];
     var actions=['start','stop','restart'];
+    // Restrict remote writes to lighting settings. Controller addresses, wiring,
+    // credentials and feature enablement are deliberately absent.
+    var controls=[
+        ['sync','Sync','Sync'],['mode','Lighting','Lighting mode'],
+        ['source','Source','Capture source'],['audio_profile','AudioSampling','Audio profile'],
+        ['brightness','Brightness','Brightness'],['saturation','Saturation','Saturation'],
+        ['smoothing','Smooth','Smoothing'],['blend','Blend','Color blending'],
+        ['glow','Glow','Minimum glow'],['audio_intensity','AudioBlend','Audio intensity']
+    ].map(function(item){
+        var f=require('./controls.json').filter(function(field){return field.key===item[1];})[0];
+        return {slug:item[0],field:f,label:item[2],type:f.options?'select':f.type==='toggle'?'switch':'number'};
+    });
+    var stateTopic='',lastState='';
+    function values(v){
+        var result={};
+        if(!settings)return result;
+        v=v||settings.read();
+        controls.forEach(function(item){result[item.field.key]=v[item.field.key];});
+        return result;
+    }
+    function publishState(v){
+        if(!ready||!client||!settings)return;
+        try{
+            var current=values(v),state={};
+            controls.forEach(function(item){
+                var f=item.field,x=current[f.key];
+                state[item.slug]=f.options?f.options[x]:item.type==='switch'?(x?'ON':'OFF'):x;
+            });
+            var body=JSON.stringify(state);
+            if(body!==lastState){client.publish(stateTopic,body,{retain:true});lastState=body;}
+        }catch(e){status='MQTT state publish failed';}
+    }
+    function configure(c,id,cfg){
+        controls.forEach(function(item,i){
+            var f=item.field,slug=item.slug;
+            var entity={name:'Ambilight '+item.label,unique_id:id+'_ambilight_'+slug,
+                command_topic:command,state_topic:stateTopic,value_template:'{{ value_json.'+slug+' }}',
+                availability_topic:availability,retain:false,device:{identifiers:[id],name:cfg.deviceName||'Vetro'}};
+            if(item.type==='switch'){
+                entity.payload_on=slug+'=ON';entity.payload_off=slug+'=OFF';
+                entity.state_on='ON';entity.state_off='OFF';
+            }else{
+                entity.command_template=slug+'={{ value }}';
+                if(f.options)entity.options=Object.keys(f.options).map(function(k){return f.options[k];});
+                else{entity.min=f.min;entity.max=f.max;entity.step=1;entity.unit_of_measurement=f.unit;}
+            }
+            c.publish(discovery[actions.length+i],JSON.stringify(entity),{retain:true});
+        });
+    }
+    function setting(c,text){
+        var split=text.indexOf('='),slug=text.slice(0,split),raw=text.slice(split+1);
+        var item=controls.filter(function(x){return x.slug===slug;})[0];
+        if(!item||!settings)return;
+        var f=item.field,x;
+        if(f.options){
+            x=Object.keys(f.options).filter(function(k){return f.options[k]===raw||k===raw;})[0];
+            if(!x)return;
+        }else if(item.type==='switch'){
+            if(raw!=='ON'&&raw!=='OFF')return;
+            x=raw==='ON';
+        }else{
+            if(!/^\d+(?:\.0+)?$/.test(raw)||Number(raw)<f.min||Number(raw)>f.max)return;
+            x=Number(raw);
+        }
+        var patch={};patch[f.key]=x;
+        Promise.resolve().then(function(){
+            if(c===client&&ready)return settings.write(patch);
+        }).then(function(v){if(c===client&&v)publishState(v);},function(){
+            if(c===client){status='Setting failed: '+slug;lastState='';publishState();}
+        });
+    }
     var enabled=false,loaded=false,owner=null,pending=Object.create(null);
     var fs=require('fs');
     function hash(value){return require('crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');}
@@ -112,6 +183,12 @@ module.exports=function(action,load,storage){
                 will:{topic:base+'/availability',payload:'offline',retain:true}
             };
             var topics=actions.map(function(a){return 'homeassistant/button/'+id+'/ambilight_'+a+'/config';});
+            if(settings){
+                controls.forEach(function(item){
+                    topics.push('homeassistant/'+item.type+'/'+id+'/ambilight_'+item.slug+'/config');
+                });
+                topics.push(base+'/state');
+            }
             var record={id:fingerprint,options:opts,Client:api.Client,availability:base+'/availability',command:base+'/set',topics:topics};
             if(!enabled){
                 if(pending[fingerprint]&&!pending[fingerprint].retry)pending[fingerprint]=record;
@@ -123,7 +200,7 @@ module.exports=function(action,load,storage){
             if(owner&&owner.id===fingerprint&&!client)owner=record;
             else close();
             key=next;status='Connecting';
-            command=base+'/set';availability=base+'/availability';
+            command=base+'/set';availability=base+'/availability';stateTopic=base+'/state';lastState='';
             if(pending[fingerprint]){
                 owner=record;
                 cancel(fingerprint);
@@ -142,12 +219,16 @@ module.exports=function(action,load,storage){
                         availability_topic:availability,device:{identifiers:[id],name:cfg.deviceName||'Vetro'}};
                     c.publish(discovery[i],JSON.stringify(button),{retain:true});
                 });
+                if(settings)configure(c,id,cfg);
+                ready=true;status='Connected';publishState();
                 c.publish(availability,'online',{retain:true});
-                ready=true;status='Connected';
             });
             c.on('message',function(m){
-                if(c!==client||!ready||busy||m.topic!==command||m.retained||m.duplicate||m.payload.length>16)return;
-                var a=m.payload.toString('utf8').trim().toLowerCase();
+                if(c!==client||!ready||m.topic!==command||m.retained||m.duplicate||m.payload.length>100)return;
+                var text=m.payload.toString('utf8').trim();
+                if(text.indexOf('=')>0){setting(c,text);return;}
+                if(busy)return;
+                var a=text.toLowerCase();
                 if(actions.indexOf(a)<0||Date.now()-last<500)return;
                 last=Date.now();busy=true;
                 Promise.resolve().then(function(){
@@ -171,7 +252,7 @@ module.exports=function(action,load,storage){
         });
         idle();
     }
-    return {stop:stop,status:function(){
+    return {stop:stop,values:values,publishState:publishState,status:function(){
         return !enabled&&Object.keys(pending).length?'Waiting to remove MQTT buttons':status;
     },enable:function(on){
         restore();

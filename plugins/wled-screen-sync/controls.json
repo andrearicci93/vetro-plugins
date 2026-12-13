@@ -13,6 +13,14 @@
  },
  {
   "group": "Lighting",
+  "key": "Sync",
+  "label": "Sync output",
+  "type": "toggle",
+  "default": true,
+  "hint": "Pause frames to WLED while capture keeps running. WLED returns to its own effect after its realtime timeout."
+ },
+ {
+  "group": "Lighting",
   "key": "Brightness",
   "label": "LED brightness",
   "default": 100,
@@ -578,8 +586,8 @@
   "key": "HaButtons",
   "type": "toggle",
   "default": false,
-  "label": "Home Assistant MQTT buttons",
-  "hint": "Publish Start, Stop and Restart under the Vetro TV device using Vetro’s saved broker connection settings. Allow only trusted publishers."
+  "label": "Home Assistant MQTT controls",
+  "hint": "Publish capture buttons, Sync and lighting controls using Vetro’s broker settings. Allow only trusted publishers."
  },
  {
   "group": "Display",

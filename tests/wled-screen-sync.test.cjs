@@ -476,3 +476,40 @@ test('offline MQTT removal retries the original broker and never accepts command
     assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')),[]);
     restored.stop();
 });
+
+test('MQTT Sync and tuning controls share saved state and never expose wiring or controller settings',async t=>{
+    const h=harness(t,{Wled:'192.168.2.1',HaButtons:true});
+    const clients=[];
+    class Client extends events.EventEmitter{
+        constructor(){super();clients.push(this);this.sent=[];}
+        connect(){this.emit('connect');}
+        subscribe(topic){this.topic=topic;this.emit('subscribed',{topic,accepted:true});}
+        publish(topic,value,opts){this.sent.push({topic,value,opts});}
+        close(){}
+    }
+    const route=require('../plugins/wled-screen-sync/settings')(h.ctx,()=>({}),v=>bridge.publishState(v));
+    const bridge=require('../plugins/wled-screen-sync/ha-buttons')(()=>assert.fail(),()=>({
+        Client,read:()=>({host:'local',clientId:'tv1'})
+    }),null,{read:route.values,write:route.remote});
+    t.after(()=>bridge.stop());
+    await route.start();bridge.enable(true);
+    const c=clients[0],configs=c.sent.filter(x=>x.topic.endsWith('/config')).map(x=>JSON.parse(x.value));
+    assert.equal(configs.length,13);
+    assert.equal(configs.find(x=>x.name==='Ambilight Sync').payload_off,'sync=OFF');
+    const state=()=>JSON.parse(c.sent.filter(x=>x.topic.endsWith('/state')).at(-1).value);
+    assert.equal(state().sync,'ON');
+    const msg=(payload,opts)=>c.emit('message',{topic:c.topic,payload:Buffer.from(payload),...opts});
+    for(const payload of ['sync=OFF','brightness=62.0','mode=Screen + TV audio','source=hybrid','smoothing=2000','audio_profile=music','glow=5','blend=28','saturation=180','audio_intensity=65'])msg(payload);
+    msg('sync=ON',{retained:true});msg('sync=ON',{duplicate:true});
+    for(const invalid of ['brightness=101','brightness=1.5','Wled=192.168.2.2','sync=true','mode=bad','HaButtons=false'])msg(invalid);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(state(),{sync:'OFF',brightness:62,mode:'Screen + TV audio',source:'Hybrid (full picture + TV sampler)',smoothing:2000,audio_profile:'Music',glow:5,blend:28,saturation:180,audio_intensity:65});
+    assert.equal(h.ctx.config.get().Wled,'192.168.2.1');
+    assert.equal(h.ctx.config.get().Sync,false);
+    assert.equal(h.writes.length,1);
+    await routeCall(route,'POST','settings',{Sync:true});
+    assert.equal(state().sync,'ON');
+    bridge.enable(false);
+    assert.equal(c.sent.filter(x=>x.value===''&&x.opts.retain).length,14);
+    await route.stop();
+});

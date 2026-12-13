@@ -497,6 +497,16 @@ function metric(text,pattern,id){var match=text.match(pattern);el(id).textConten
 function live(){
  request('live').then(function(data){
   var text=data.stdout||'';
+  // Merge broker changes without overwriting edits currently being made.
+  if(fields.length&&data.controls&&!pending&&!step&&!guiding){
+   var draft=values(),updated=false;
+   Object.keys(data.controls).forEach(function(k){
+    if(!inputs[k]||saved[k]===data.controls[k])return;
+    if(draft[k]===saved[k])draft[k]=data.controls[k];
+    saved[k]=data.controls[k];updated=true;
+   });
+   if(updated)fill(draft);
+  }
 
   el('diagnostics').textContent=(text||'Waiting for capture…')+(saved.HaButtons||data.mqtt==='Waiting to remove MQTT buttons'?'\nHome Assistant MQTT · '+(data.mqtt||'Checking'):'');
   metric(text,/(\d+) regions/,'zones');metric(text,/capture ([\d.]+)\/s/,'fps');metric(text,/changed ([\d.]+)\/s/,'changes');
@@ -513,7 +523,7 @@ function live(){
   else el('audioBytes').textContent='—';
   var samplerFailure=text.match(/TV color sampler (?:failed|unavailable): [^,]+/);
   el('status').textContent=data.state==='stopped'?'Capture stopped':data.state==='failed'||data.state==='validation-backoff'?(text||'Capture failed. Press Start to retry.'):
-   samplerFailure?samplerFailure[0]+' · output suspended':
+   data.controls&&data.controls.Sync===false?'Sync output paused':samplerFailure?samplerFailure[0]+' · output suspended':
    saved.Lighting==='tv-audio'?'TV audio sync':saved.Lighting==='screen-audio'?'Screen + TV audio':saved.Lighting==='screen'?(text.indexOf('TV sampled RGB')>=0?'TV color sampler':text.indexOf('Hybrid active')>=0?'Hybrid · '+(text.indexOf('HDR10 PQ')>=0?'HDR':'SDR'):text.indexOf('HDR10 PQ')>=0?'Full picture · HDR':text.indexOf('SDR BT.709')>=0?'Full picture · SDR':'Screen sync'):'Effect active';
  }).catch(function(){el('status').textContent='Capture status unavailable';});
 }
@@ -523,7 +533,7 @@ function preview(){
   ctx.clearRect(0,0,768,38);
   var rgb=atob(data.rgb||'');
   el('clipping').textContent='';
-  if(rgb.length!==144){el('previewState').textContent='No recent picture output';return;}
+  if(rgb.length!==144){el('previewState').textContent=saved.Sync===false?'Sync output paused':'No recent picture output';return;}
   var peaks=[0,0,0],near=0;
   for(var j=0;j<rgb.length;j++)if(rgb.charCodeAt(j)===255)peaks[j%3]++;
   for(var k=0;k<144;k+=3)if(Math.max(rgb.charCodeAt(k),rgb.charCodeAt(k+1),rgb.charCodeAt(k+2))>=245)near++;
