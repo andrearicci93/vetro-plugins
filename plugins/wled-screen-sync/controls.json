@@ -329,16 +329,6 @@
  },
  {
   "group": "Capture",
-  "key": "Reference",
-  "label": "HDR reference white",
-  "default": 203,
-  "min": 100,
-  "max": 1000,
-  "unit": "nits",
-  "hint": "Higher values preserve more highlight detail."
- },
- {
-  "group": "Capture",
   "key": "Fallback",
   "label": "Sampler zones",
   "default": 16,
@@ -436,6 +426,16 @@
   "unit": "%"
  },
  {
+  "group": "Color",
+  "key": "Reference",
+  "label": "HDR reference white",
+  "default": 203,
+  "min": 100,
+  "max": 1000,
+  "unit": "nits",
+  "hint": "Higher values preserve more highlight detail."
+ },
+ {
   "group": "Strip",
   "key": "StartCorner",
   "label": "Strip start corner",
@@ -465,6 +465,15 @@
   "min": 0,
   "max": 4095,
   "unit": "LEDs"
+ },
+ {
+  "group": "Strip",
+  "key": "CornerGap",
+  "label": "Corner gap (LED spaces per end)",
+  "type": "count",
+  "default": 0,
+  "min": 0,
+  "max": 100
  },
  {
   "group": "Strip",

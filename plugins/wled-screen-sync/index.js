@@ -263,6 +263,17 @@ module.exports = function(ctx) {
                            ![data.step].concat(draft).every(function(n,i){
                                return typeof n==='number'&&n===Math.floor(n)&&n>=(i===0?1:i===4?50:i===6?100:0)&&n<=limits[i];
                            }))return json(res,{error:'Invalid calibration'},400);
+                        if(data.layout!==undefined){
+                            var layout=data.layout,max=[4096,4096,4096,4096,15,3,1,4095];
+                            if(data.step!==8||!Array.isArray(layout)||layout.length!==8||
+                               !layout.every(function(n,i){return Number.isInteger(n)&&n>=0&&n<=max[i];}))
+                                return json(res,{error:'Invalid strip layout'},400);
+                            var counts=layout.slice(0,4);
+                            if(counts.reduce(function(sum,n){return sum+n;},0)>4096||
+                               !counts.some(function(n,i){return n&&(layout[4]&(1<<i));}))
+                                return json(res,{error:'Invalid edge counts'},400);
+                            draft=draft.concat(layout);
+                        }
                         var tmp=calibration+'.tmp';
                         try{
                             fs.writeFileSync(tmp,[Date.now()+15000,data.step].concat(draft).join(' '),{flag:'wx',mode:384});

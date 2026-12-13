@@ -232,6 +232,13 @@ test('unreachable prior WLED controller does not lock out target switching and s
     const stoppedPrev = await routeCall(route, 'GET', 'preview');
     assert.equal(stoppedPrev.body.rgb, '');
     liveState = {state: 'active'};
+    const rgb=Buffer.alloc(144,0xaa).toString('base64');
+    fs.writeFileSync(previewPath,rgb+'\n8,92,255');
+    assert.deepEqual((await routeCall(route,'GET','preview')).body,{rgb,bands:[8,92,255]});
+    fs.writeFileSync(previewPath,'\n0,0,25');
+    assert.deepEqual((await routeCall(route,'GET','preview')).body,{rgb:'',bands:[0,0,25]});
+    fs.writeFileSync(previewPath,rgb+'\n999,0,25');
+    assert.equal((await routeCall(route,'GET','preview')).body.bands,null);
     const oldTime = new Date(Date.now() - 10000);
     fs.utimesSync(previewPath, oldTime, oldTime);
     const stalePrev = await routeCall(route, 'GET', 'preview');
@@ -409,6 +416,13 @@ test('calibration validates temporary patterns and leaves saved gains alone',asy
     assert.equal((await post(7,[120,100,100,100,100,99])).code,400);
     assert.equal((await post(7,[120,100,100,100,100,1001])).code,400);
     assert.equal((await post(7,[120,100,100,100,100,400])).code,200);
+    const edges=layout=>routeCall(shard.route,'POST','calibrate',{step:8,values:[100,100,100,100,100],layout});
+    assert.equal((await edges([4096,1,0,0,15,0,0,0])).code,400);
+    assert.equal((await edges([50,20,50,20,0,0,0,0])).code,400);
+    const draft=[50,20,50,20,15,3,1,5];
+    assert.equal((await edges(draft)).code,200);
+    assert.deepEqual(fs.readFileSync(file,'utf8').split(' ').slice(-8).map(Number),draft);
+    assert.equal(h.ctx.config.get().Leds,538);
     assert.equal(h.ctx.config.get().Reference,203);
     assert.equal(h.ctx.config.get().Red,130);
     assert.equal((await post(0)).code,200);
@@ -512,4 +526,29 @@ test('MQTT Sync and tuning controls share saved state and never expose wiring or
     bridge.enable(false);
     assert.equal(c.sent.filter(x=>x.value===''&&x.opts.retain).length,14);
     await route.stop();
+});
+
+test('Capture illustration uses native four-read rules and sampler per-edge selection', () => {
+    const panel = fs.readFileSync(path.join(root,'plugins/wled-screen-sync/panel.html'),'utf8');
+    const rules = panel.slice(panel.indexOf('function previewYuv('),panel.indexOf('function guideArt('));
+    const {zoneSum, samplerEdge, edgeColor} = Function(rules+';return {zoneSum,samplerEdge,edgeColor}')();
+    const reads = [[40,128,128],[60,128,128],[100,128,128],[200,170,128]];
+    assert.deepEqual(zoneSum(reads,'average'),[267,512,512]);
+    assert.deepEqual(zoneSum(reads,'side'),[400,554,512]);
+    assert.deepEqual(zoneSum(reads,'median'),[320,512,512]);
+    assert.deepEqual(zoneSum(reads,'weighted'),[296,528,512]);
+    assert.deepEqual(zoneSum(reads,'inner'),[800,680,512]);
+    const split = [[230,128,128],[80,80,140],[90,130,190],[60,128,128]];
+    assert.deepEqual(zoneSum(split,'average'),[460,466,586]);
+    assert.deepEqual(zoneSum(split,'accent'),[360,520,760]);
+    assert.deepEqual(zoneSum(split,'highlight'),[920,512,512]);
+    const spots = [[240,20,10],[210,210,210]];
+    const mapped = samplerEdge(spots,3,true);
+    assert.deepEqual(mapped,[spots[0],[225,115,110],spots[1]]);
+    assert.deepEqual(samplerEdge(spots,3,false),[spots[0],spots[0],spots[1]]);
+    assert.deepEqual(edgeColor(mapped,'side',true),[225,115,110]);
+    assert.deepEqual(edgeColor(mapped,'highlight',true),spots[1]);
+    assert.deepEqual(edgeColor(mapped,'accent',true),spots[0]);
+    assert.equal(edgeColor(mapped,'accent',false),null);
+    assert.equal(edgeColor(mapped,'median',true),null);
 });

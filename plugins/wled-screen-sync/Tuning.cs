@@ -36,6 +36,7 @@ internal sealed class Tuning
     [DataMember(IsRequired=true)] public int Depth = 16;
     [DataMember(IsRequired=true)] public string SampleMode = "average";
     [DataMember(IsRequired=true)] public int Offset = 0;
+    [DataMember] public int CornerGap = 0;
     [DataMember(IsRequired=true)] public string Direction = "normal";
     [DataMember(IsRequired=true)] public string Wled = "127.0.0.1";
     [DataMember(IsRequired=true)] public int Leds = 538;
@@ -120,7 +121,7 @@ internal sealed class Tuning
                         t.Brightness<0 || t.Brightness>100 || t.Saturation<0 || t.Saturation>200 ||
                         t.Reference<100 || t.Reference>1000 || t.Black<0 || t.Black>40 ||
                         t.Red<0 || t.Red>150 || t.Green<0 || t.Green>150 || t.Blue<0 || t.Blue>150 ||
-                        t.Offset<0 || t.Offset>4095 || t.Leds<1 || t.Leds>4096 || t.Zones<4 || t.Zones>512 ||
+                        t.CornerGap<0 || t.CornerGap>100 || t.Offset<0 || t.Offset>4095 || t.Leds<1 || t.Leds>4096 || t.Zones<4 || t.Zones>512 ||
                         (t.ZonesMode!="match" && t.ZonesMode!="custom") ||
                         string.IsNullOrEmpty(t.Wled) ||
                         !System.Net.IPAddress.TryParse(t.Wled, out parsedIp) ||

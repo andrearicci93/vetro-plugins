@@ -16,6 +16,24 @@ class Checks
         string file = Path.Combine(card,"pcm5c","info");
         Directory.CreateDirectory(Path.GetDirectoryName(file));
         File.WriteAllText(Path.Combine(card,"id"), "sdpaudio\n");
+        string machine = Path.Combine(card,"device"), kernel = Path.Combine(root,"release");
+        Directory.CreateDirectory(machine);
+        File.WriteAllText(kernel,"5.4.77");
+        File.WriteAllLines(Path.Combine(machine,"uevent"),new[]{"DRIVER=sdp-mc-audio","OF_COMPATIBLE_0=samsung,sdp-mc-audio","OF_FULLNAME=/sdp-mc-audio@00A00000"});
+        for(int i=0;i<3;i++){
+            string dump=Directory.CreateDirectory(Path.Combine(machine,"PCM DUMP"+i)).FullName;
+            File.WriteAllText(Path.Combine(dump,"dapm_widget"),"");
+            string pcm=Directory.CreateDirectory(Path.Combine(card,"pcmC0D"+(5+i)+"c")).FullName;
+            File.WriteAllText(Path.Combine(pcm,"uevent"),"");
+        }
+        Require(TvAudioCapture.SdpDumpLayout(card,kernel));
+        File.WriteAllText(kernel,"different");
+        Require(!TvAudioCapture.SdpDumpLayout(card,kernel));
+        File.WriteAllText(kernel,"5.4.77");
+        Directory.CreateDirectory(Path.Combine(card,"pcmC0D8c"));
+        Require(!TvAudioCapture.SdpDumpLayout(card,kernel));
+        File.Delete(Path.Combine(machine,"PCM DUMP0","dapm_widget"));
+        Require(!TvAudioCapture.SdpDumpLayout(card,kernel));
         string header = "card: 0\ndevice: 5\nstream: CAPTURE\n";
         foreach (var label in new[] { "id: 5\nname: ", "id: mic0 cap\nname: microphone",
             "id: pcm dump0 pcmdump0 codec-5\nname: microphone" })
@@ -41,6 +59,37 @@ class Checks
         Require(TvAudioCapture.PlaybackDevice(root) == "hw:0,6");
         File.WriteAllText(Path.Combine(card,"id"),"USBMic");
         Require(TvAudioCapture.PlaybackDevice(root) == null);
+    }
+    static unsafe void PictureBorders()
+    {
+        const int w=320,h=180,stride=352;
+        var border=new WledAmbiPpi.PictureBorder();
+        var image=new byte[stride*h];
+        fixed(byte* buf=image)
+        {
+            void Frame(int top,int bottom,int left,int right,byte black)
+            {
+                for(int y=0;y<h;y++) for(int x=0;x<w;x++)
+                    image[y*stride+x]=y<top || y>=h-bottom || x<left || x>=w-right?black:(byte)100;
+            }
+            Frame(22,24,0,0,16);
+            for(int i=0;i<2;i++)border.Scan(buf,stride,h,w,true);
+            Require(border.Inset==0);
+            border.Scan(buf,stride,h,w,true);
+            Require(border.Inset==24);
+            Frame(h,0,0,0,16);
+            for(int i=0;i<5;i++)border.Scan(buf,stride,h,w,true);
+            Require(border.Inset==24);
+            Frame(0,0,0,0,16);
+            for(int i=0;i<3;i++)border.Scan(buf,stride,h,w,true);
+            Require(border.Inset==0);
+            Frame(10,30,0,0,16);
+            for(int i=0;i<5;i++)border.Scan(buf,stride,h,w,true);
+            Require(border.Inset==0);
+            Frame(0,0,35,38,28);
+            for(int i=0;i<3;i++)border.Scan(buf,stride,w,h,false);
+            Require(border.Inset==38);
+        }
     }
     static void HybridChecks()
     {
@@ -166,6 +215,12 @@ class Checks
             Require(rgb.Length==12);
             for(int i=0;i<rgb.Length;i++)Require(rgb[i]==(i%3==step-1?160:0));
         }
+        System.IO.File.WriteAllText(path,(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+10000)+" 8 100 100 100 100 100 2 1 1 1 13 0 0 0");
+        var draft=(byte[])method.Invoke(null,new object[]{path,config,layout});
+        Require(draft.Length==15 && draft[0]==160 && draft[3]==160 && draft[7]==0 &&
+                draft[11]==160 && draft[12]==160 && draft[13]==160);
+        Require(config.Leds==4 && config.TopCount==1);
+        Console.WriteLine("PASS temporary strip mapping and disabled edges");
         Console.WriteLine("PASS isolated RGB tests independent of saturation");
     }
     static void OutputChecks()
@@ -327,7 +382,7 @@ class Checks
     static void Main()
     {
         string tmp=Directory.CreateTempSubdirectory().FullName;
-        try {HybridChecks();SamplerBackoffAndInterpolation();SamplerCompatibility();OutputChecks();PrimaryChecks(tmp);CombinedDynamics();Identity(tmp);Ownership();TuningAndRuntimeSafety(tmp);Console.WriteLine("PASS device identity, tuning safety, and single-owner capture lifecycle");}
+        try {PictureBorders();HybridChecks();SamplerBackoffAndInterpolation();SamplerCompatibility();OutputChecks();PrimaryChecks(tmp);CombinedDynamics();Identity(tmp);Ownership();TuningAndRuntimeSafety(tmp);Console.WriteLine("PASS device identity, tuning safety, and single-owner capture lifecycle");}
         finally {Directory.Delete(tmp,true);}
     }
 }

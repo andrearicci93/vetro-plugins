@@ -422,35 +422,55 @@ internal static class WledAmbiPpi
     private static readonly PictureBorder PictureRows = new PictureBorder();
     private static readonly PictureBorder PictureColumns = new PictureBorder();
 
-    private sealed class PictureBorder
+    internal sealed class PictureBorder
     {
         private int candidate, votes;
         public int Inset { get; private set; }
+        public int Near, Far, EdgeY;
 
         public void Reset() { candidate = votes = Inset = 0; }
 
-        public unsafe void Scan(byte* luma, int stride, int length, int across, bool rows)
+        // Scan each edge independently. Downscaling and uneven scene lighting
+        // can put the first visible line at different depths on opposite sides.
+        private static unsafe int Boundary(byte* edge, int step, int across, int pitch, int length, out int black)
         {
-            int observed = 0;
+            int sum = 0;
+            for (int i = 1; i <= 15; i++) sum += edge[(i * across / 16) * pitch];
+            black = sum / 15;
+            int threshold = Math.Max(24, Math.Min(36, black + 6));
+            int run = 0;
             for (int depth = 0; depth < length / 4; depth++)
             {
-                int nearBright = 0, farBright = 0;
-                for (int sample = 1; sample <= 15; sample++)
-                {
-                    int cross = sample * across / 16;
-                    int near = depth, far = length - 1 - depth;
-                    if (luma[rows ? near * stride + cross : cross * stride + near] > 24) nearBright++;
-                    if (luma[rows ? far * stride + cross : cross * stride + far] > 24) farBright++;
-                }
-                if (nearBright >= 4 || farBright >= 4)
-                {
-                    if (depth > 1 && (nearBright < 4 || farBright < 4)) return;
-                    observed = depth <= 1 ? 0 : depth;
-                    if (Math.Abs(candidate - observed) > 2) { candidate = observed; votes = 0; }
-                    if (++votes >= 3) Inset = candidate;
-                    return;
-                }
+                int bright = 0;
+                for (int i = 1; i <= 15 && bright < 4; i++)
+                    if (edge[depth * step + (i * across / 16) * pitch] > threshold) bright++;
+                run = bright >= 4 ? run + 1 : 0;
+                if (run == 2) return depth - 1;
             }
+            return -1;
+        }
+
+        public unsafe void Scan(byte* luma, int stride, int length, int across, bool rows)
+        {
+            int step = rows ? stride : 1, pitch = rows ? 1 : stride;
+            int nearY, farY;
+            Near = Boundary(luma, step, across, pitch, length, out nearY);
+            Far = Boundary(luma + (length - 1) * step, -step, across, pitch, length, out farY);
+            EdgeY = Math.Max(nearY, farY);
+            int observed = Math.Min(Near, Far);
+            if (Near <= 1 && Near >= 0 || Far <= 1 && Far >= 0) observed = 0;
+            else if (observed < 0 || Math.Abs(Near - Far) > Math.Max(4, length / 50))
+            {
+                votes = 0;
+                return;
+            }
+            else observed = Math.Max(Near, Far);
+            if ((observed == 0) != (candidate == 0) || Math.Abs(candidate - observed) > 2)
+            {
+                candidate = observed;
+                votes = 0;
+            }
+            if (votes < 3 && ++votes == 3) Inset = candidate;
         }
     }
 
@@ -654,7 +674,9 @@ internal static class WledAmbiPpi
         bool cropRows = config.Bars == "both" || config.Bars == "rows";
         bool cropColumns = config.Bars == "both" || config.Bars == "columns";
         if (cropRows) PictureRows.Scan(luma, frame.YStride, pictureHeight, pictureWidth, true);
+        else PictureRows.Reset();
         if (cropColumns) PictureColumns.Scan(luma, frame.YStride, pictureWidth, pictureHeight, false);
+        else PictureColumns.Reset();
         int left = cropColumns ? Math.Min(PictureColumns.Inset, pictureWidth / 4) : 0;
         int top = cropRows ? Math.Min(PictureRows.Inset, pictureHeight / 4) : 0;
         int width = pictureWidth - 2 * left, height = pictureHeight - 2 * top;
@@ -1129,6 +1151,8 @@ internal static class WledAmbiPpi
             status += String.Format(", plane errors {0}, fallback errors {1}, longest read {2:F0} ms, UDP errors {3}",
                 planeErrors, fallbackErrors, longestReadMs, System.Threading.Interlocked.CompareExchange(ref udpErrors,0,0));
             status += String.Format(", sample to UDP {0:F2} ms", meanSendDelayUs / 1000.0);
+            if (full && (tuning.Bars=="both" || tuning.Bars=="rows"))
+                status += ", top/bottom boundaries " + PictureRows.Near + "/" + PictureRows.Far + " px, edge Y " + PictureRows.EdgeY;
             status += ", WLED " + tuning.Wled;
             status += ", TV input " + (haveSource ? sourceType.ToString() : "unknown") + ", capture reopens " + nativeReopens;
             if(tuning.Source=="hybrid" && full)
@@ -1242,6 +1266,10 @@ internal static class WledAmbiPpi
                     if(edge[0]!=(led<4||led>=10?160:0) || edge[1]!=(led>=4&&led<6||led>=10?160:0) ||
                        edge[2]!=(led>=6&&led<10?160:0))return 21;
                 }
+                testLayout.CornerGap=1;
+                var inset=MapStrip(testLayout);
+                if(inset[0].PictureSample!=TopN/4 || inset[3].PictureSample!=3*TopN/4 ||
+                   inset[4].PictureSample!=TopN+3*RightN/8)return 22;
                 Console.WriteLine("Four edge colors passed");
                 Console.WriteLine("HDR reference and PQ steps passed");
                 Console.WriteLine("Six gray bands and separators passed");
@@ -1469,12 +1497,7 @@ internal static class WledAmbiPpi
                             destination = config.Wled;
                         }
                         // Keep the actual capture and smoothing buffers warm during calibration.
-                        var outgoing=pixels;
-                        if(pattern!=null && pattern.Length==pixels.Length){
-                            outgoing=pattern;
-                            for(int j=0;j<layout.Length;j++)
-                                if(layout[j].PictureSample<0)Array.Clear(outgoing,j*3,3);
-                        }
+                        var outgoing=pattern??pixels;
                         SendDdp(udp, endpoint, outgoing, config, preview);
                         if (WantsPicture(config) && rendered != timed)
                         {
@@ -1491,8 +1514,12 @@ internal static class WledAmbiPpi
                         }
                     }
                     if (previewDue) {
-                        nextPreview = now + 1000;
-                        WritePreview(pictureReadyForOutput ? Convert.ToBase64String(preview) : "");
+                        nextPreview = now + (wantsAudio ? 250 : 1000);
+                        string snapshot = pictureReadyForOutput ? Convert.ToBase64String(preview) : "";
+                        if (wantsAudio)
+                            snapshot += "\n" + AudioAnalyzer.Frame.Meter(audio.Bass) + "," +
+                                AudioAnalyzer.Frame.Meter(audio.Mid) + "," + AudioAnalyzer.Frame.Meter(audio.Treble);
+                        WritePreview(snapshot);
                     }
                 }
                 catch (SocketException) { System.Threading.Interlocked.Increment(ref udpErrors); }
@@ -1608,6 +1635,9 @@ internal static class WledAmbiPpi
         // A missing pair provides no estimate for that axis; use the TV aspect then.
         double width = MeanInstalledLength(config.TopCount, config.BottomCount);
         double height = MeanInstalledLength(config.RightCount, config.LeftCount);
+        int gap = config.CornerGap;
+        if (width > 0) width += 2 * gap;
+        if (height > 0) height += 2 * gap;
         if (width == 0) width = height * 16 / 9;
         if (height == 0) height = width * 9 / 16;
         double nearestEdge = 0.5 * Math.Min(width, height);
@@ -1621,7 +1651,7 @@ internal static class WledAmbiPpi
                 int logical = logicalStart + local;
                 int output = reverse ? corner + config.Offset - 1 - logical : logical - corner - config.Offset;
                 output = ((output % config.Leds) + config.Leds) % config.Leds;
-                double along = (local + 0.5) / counts[side];
+                double along = (gap + local + 0.5) / (counts[side] + 2 * gap);
                 double x, y;
                 switch (side)
                 {
@@ -1636,7 +1666,7 @@ internal static class WledAmbiPpi
                 layout[output].RadialPosition = (radius - nearestEdge) / (cornerRadius - nearestEdge);
                 layout[output].PerimeterPosition = (logical + 0.5) / config.Leds;
                 layout[output].PictureSample = enabled[side] == false ? -1 :
-                    sampleStart + local * SideLengths[side] / counts[side];
+                    sampleStart + (gap == 0 ? local * SideLengths[side] / counts[side] : (int)(along * SideLengths[side]));
             }
             logicalStart += counts[side];
             sampleStart += SideLengths[side];
@@ -1814,10 +1844,25 @@ internal static class WledAmbiPpi
         try{
             string[] parts=File.ReadAllText(path).Split(' ');
             long until, now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            if((parts.Length!=7 && parts.Length!=8) || !long.TryParse(parts[0],out until) || until<=now || until>now+15000)return null;
+            if((parts.Length!=7 && parts.Length!=8 && parts.Length!=15) || !long.TryParse(parts[0],out until) || until<=now || until>now+15000)return null;
             var v=new int[parts.Length-1];
             for(int i=0;i<v.Length;i++)if(!int.TryParse(parts[i+1],out v[i]) || v[i]<0)return null;
-            if(v[0]==7 ? (v.Length!=7 || v[6]<100 || v[6]>1000) : v.Length!=6)return null;
+            if(v.Length==14){
+                if(v[0]!=8 || v[6]>4096 || v[7]>4096 || v[8]>4096 || v[9]>4096 ||
+                   v[10]>15 || v[11]>3 || v[12]>1 || v[13]>4095)return null;
+                int total=v[6]+v[7]+v[8]+v[9];
+                if(total<1 || total>4096)return null;
+                // Only the temporary pattern uses this map. Capture keeps the saved layout.
+                config=new Tuning {
+                    Leds=total,TopCount=v[6],RightCount=v[7],BottomCount=v[8],LeftCount=v[9],
+                    Top=(v[10]&1)!=0,Right=(v[10]&2)!=0,Bottom=(v[10]&4)!=0,Left=(v[10]&8)!=0,
+                    StartCorner=new[]{"top-left","top-right","bottom-right","bottom-left"}[v[11]],
+                    Direction=v[12]==1?"reverse":"normal",Offset=v[13],
+                    Brightness=config.Brightness,Black=config.Black
+                };
+                layout=MapStrip(config);
+            }
+            else if(v[0]==7 ? (v.Length!=7 || v[6]<100 || v[6]>1000) : v.Length!=6)return null;
             if(v[0]<1 || v[0]>8 || v[1]>150 || v[2]>150 || v[3]>150 ||
                v[4]<50 || v[4]>250 || v[5]>200)return null;
             var test=new Tuning {Red=v[1],Green=v[2],Blue=v[3],Gamma=v[4],Saturation=v[5],
@@ -1851,11 +1896,11 @@ internal static class WledAmbiPpi
     private static void SendDdp(UdpClient udp, System.Net.IPEndPoint endpoint, byte[] rgb, Tuning config, byte[] preview)
     {
         const int ChannelsPerPacket = 1440;
-        for (int offset = 0; offset < config.Leds * 3; offset += ChannelsPerPacket)
+        for (int offset = 0; offset < rgb.Length; offset += ChannelsPerPacket)
         {
-            int count = Math.Min(ChannelsPerPacket, config.Leds * 3 - offset);
+            int count = Math.Min(ChannelsPerPacket, rgb.Length - offset);
             if (count <= 0) break;
-            bool last = offset + count == config.Leds * 3;
+            bool last = offset + count == rgb.Length;
             bool raw = config.Protocol=="dnrgb";
             int header = raw ? 4 : 10;
             var packet = new byte[header + count];
@@ -1879,7 +1924,7 @@ internal static class WledAmbiPpi
             udp.Send(packet, packet.Length, endpoint);
             if (preview != null) {
                 for (int i = 0; i < preview.Length / 3; i++) {
-                    int index = (i * config.Leds / (preview.Length / 3)) * 3 - offset;
+                    int index = (i * rgb.Length / preview.Length) * 3 - offset;
                     if (index >= 0 && index < count) Buffer.BlockCopy(packet, header + index, preview, i * 3, 3);
                 }
             }

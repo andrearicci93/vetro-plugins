@@ -127,7 +127,7 @@ module.exports = function(ctx, status, onModeChange) {
             res.end(fs.readFileSync(path.join(__dirname,'panel.html')));return true;
         }
         if (sub === 'settings' && req.method === 'GET') {
-            json(res,{fields:fields,values:load()});return true;
+            json(res,{fields:fields,values:load(),version:require("./manifest.json").version});return true;
         }
         if (sub === 'discover' && req.method === 'POST') {
             if (!discovery) discovery = require('./discover')().then(function(devices) {
@@ -145,12 +145,20 @@ module.exports = function(ctx, status, onModeChange) {
                     json(res,{rgb:''});return true;
                 }
                 var preview=path.join(ctx.dir,'runtime','preview.b64');
-                var rgb='';
+                var rgb='',bands=null;
                 if (fs.existsSync(preview)) {
                     var st = fs.statSync(preview);
-                    if (Date.now() - st.mtime.getTime() <= 3000) rgb = fs.readFileSync(preview,'utf8').trim();
+                    var age = Date.now() - st.mtime.getTime();
+                    if (age <= 3000) {
+                        var parts=fs.readFileSync(preview,'utf8').split('\n');
+                        rgb=parts[0].trim();
+                        if(age<=1000 && parts[1] && /^\d{1,3},\d{1,3},\d{1,3}$/.test(parts[1])){
+                            var levels=parts[1].split(',').map(Number);
+                            if(levels.every(function(n){return n<=255;}))bands=levels;
+                        }
+                    }
                 }
-                json(res,{rgb:/^[A-Za-z0-9+/]{192}$/.test(rgb) ? rgb : ''});
+                json(res,{rgb:/^[A-Za-z0-9+/]{192}$/.test(rgb) ? rgb : '',bands:bands});
             } catch(e){json(res,{error:'Preview unavailable'},503);}
             return true;
         }
