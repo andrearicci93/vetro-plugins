@@ -77,7 +77,7 @@ root only.
 | Command | Why |
 | --- | --- |
 | `dotnet irtool.dll send <hz> <duty> <timings>` (in the Shard's `bin/` folder) | send a code from the TV's IR emitter (`/dev/lirc0`) |
-| `systemd-run --unit=vetro-ir-monitor --collect -p Nice=-15 ... dotnet irtool.dll monitor <folder>` | read the TV's IR receiver (`/dev/lirc1`) while the page is open; appends frames to `rx.log` in the Shard's folder and stops by itself 20 s after the page stops asking |
+| `systemd-run --unit=vetro-ir-monitor --collect -p Nice=-15 ... dotnet irtool.dll monitor <folder>` | read the TV's IR receiver (`/dev/lirc1`) after Start on the IR log (the log opens paused); appends frames to `rx.log` in the Shard's folder and stops by itself 20 s after the page stops asking |
 | `gdbus call --system --dest org.projectx.bt_product ... service_request_product 1 <request> ...` | the TV's Bluetooth service: read the paired smart remote's address (0x1079) and connection state (0x107f), load the library's codes into the remote's universal-remote memory and press a key there (0x1071). Only when you press Remote |
 
 Every command goes through `echo <base64> | base64 -d | sh` (quotes do not survive the way to Vetro's root agent),
@@ -100,7 +100,7 @@ not follow a redirect. Nothing about the user, the TV or the network is sent.
 | `raw.githubusercontent.com/sSpeaker/vetro-ir/main/data/` | the data packs, only when you press **Download** on the page (about 10 MB, gzip; each SHA-256 is pinned in `data-packs.json` and checked before it is unpacked). See [Data packs](#data-packs) |
 | `raw.githubusercontent.com` (`pickysysadmin/logitech-harmony-ir-archive`, `Lucaslhm/Flipper-IRDB`, `probonopd/irdb`) | a database's lists and a remote, when you open them |
 | `api.github.com` | the file list of Flipper-IRDB |
-| an IR sniffer on your network (optional, plain http) | if you enter its address on the page, its log is read while the page is open |
+| an IR sniffer on your network (optional, plain http) | if you enter its address on the page, its log is read while the IR log runs (after Start) |
 
 ## Data it keeps
 
@@ -144,7 +144,10 @@ Samsung S93 (Tizen 9, firmware T-PTMCDEUC-2220.4), Vetro 0.7.5 and 0.7.6, its So
   theme, keys sent from the TV and from the smart remote; on an Android phone over `http://`; installable over HTTPS
   behind Nginx Proxy Manager (Chrome reports no installability errors);
 - again on Vetro 0.7.6 (send and echo, receiver, data packs, databases, Find, the smart remote's state, phone pages, the
-  page in the dashboard).
+  page in the dashboard);
+- the .NET Core 3.1 `irtool.dll` (it runs on 3.1.3 there too) against the .NET 6 one, five frames each: NEC, Samsung36
+  and Sony12 sent and read back complete and decoded exactly by both;
+- the IR log opens paused: the receiver and the sniffer start only after Start and stop after Pause.
 
 Samsung Q80A (Tizen 6.0, firmware 2310.0, .NET Core 3.1.3), `irtool.dll` alone, run by hand (the Shard itself, its
 page, the card and the smart remote's IR LED were not tried there):
