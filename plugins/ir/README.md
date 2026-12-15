@@ -85,7 +85,7 @@ with a 10 second timeout (8 for `gdbus`).
 
 `irtool.dll` is built from [`helpers/ir/Program.cs`](../../helpers/ir/Program.cs) (.NET SDK 8.0.100,
 `node scripts/build-ir-helper.cjs --check`) and carried in the bundle as `irtool.dll.gz.b64`. DLL SHA-256:
-`07622a28ae1ee61ad1f6d59adde0bbcda11d6b2d371525da05f6f1db7bd787dc`, pinned in `index.js` and checked before the DLL is
+`038fc2fb6613153bb9bf627196c5f6586e117a497b7faede572995158c8c9310`, pinned in `index.js` and checked before the DLL is
 written out. It has two commands, `send` and `monitor`, runs as root with the TV's own `dotnet`, uses only libc and
 only opens `/dev/lirc0`, `/dev/lirc1` and the Shard's folder; it refuses to run anywhere but on 32-bit ARM. The smart
 remote is reached with `gdbus` above, not by the helper.
@@ -145,5 +145,12 @@ Samsung S93 (Tizen 9, firmware T-PTMCDEUC-2220.4), Vetro 0.7.5 and 0.7.6, its So
   behind Nginx Proxy Manager (Chrome reports no installability errors);
 - again on Vetro 0.7.6 (send and echo, receiver, data packs, databases, Find, the smart remote's state, phone pages, the
   page in the dashboard).
+
+Samsung Q80A (Tizen 6.0, firmware 2310.0, .NET Core 3.1.3), `irtool.dll` alone, run by hand (the Shard itself, its
+page, the card and the smart remote's IR LED were not tried there):
+
+- sent from the TV and read back by the TV's receiver: NEC (67 values) and a 152-bit Mitsubishi Heavy frame (307
+  values), one bit misread in one of the two long frames;
+- commands captured from an air conditioner's own remote, sent from the TV, and the air conditioner obeyed them.
 
 Not tried: other TV models or remotes. The Control center card was not checked on the TV.

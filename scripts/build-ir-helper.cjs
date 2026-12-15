@@ -27,7 +27,7 @@ function main() { try {
     if (version.error || version.status !== 0 || version.stdout.trim() !== sdk) throw Error('Build requires exact .NET SDK ' + sdk);
     console.log('irtool .NET SDK: ' + sdk);
     run(['build', 'irtool.csproj', '-c', 'Release', '--nologo', '-p:UseSharedCompilation=false']);
-    const out = path.join(project, 'bin/Release/net6.0');
+    const out = path.join(project, 'bin/Release/netcoreapp3.1');
     const dll = fs.readFileSync(path.join(out, 'irtool.dll'));
     const rebuilt = sha256(dll);
     // The helper runs only on the TV's 32-bit ARM runtime: anywhere else it must refuse before touching a device.
