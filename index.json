@@ -312,15 +312,15 @@
     {
       "id": "wled-screen-sync",
       "name": "Ambilight Studio",
-      "version": "0.9.13",
+      "version": "0.9.80",
       "author": "KalelAlx",
       "description": "Discovers WLED controllers and syncs TV picture or TV audio to the selected controller.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/wled-screen-sync-0.9.13.vplugin",
-      "sha256": "01198aa42a6c70445e57d531ab573c9a947e75da9d14362e1760f1a7b25dbf93",
-      "size": 281736
+      "url": "dist/wled-screen-sync-0.9.80.vplugin",
+      "sha256": "eb8c585cfdc8c18936d36e24db8dd7b0cf5108eb32f356c279923f340e05d20a",
+      "size": 445497
     },
     {
       "id": "youtube",
