@@ -258,6 +258,17 @@
       "size": 74678
     },
     {
+      "id": "tayrosmart",
+      "name": "TayroSmart TV",
+      "version": "0.1.1",
+      "author": "juliochemoreno",
+      "description": "Companion of the TayroSmart TV home screen: shows whether it is installed and makes it the Home key's launcher.",
+      "permissions": [],
+      "url": "dist/tayrosmart-0.1.1.vplugin",
+      "sha256": "7d251ff58cd6c3af8f1e6d85f8e9cf79c2b3c489a7a0e16c76e11d2a5450d450",
+      "size": 11584
+    },
+    {
       "id": "tv-reboot",
       "name": "TV reboot",
       "version": "1.0.0",
