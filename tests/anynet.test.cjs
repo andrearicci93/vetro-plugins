@@ -285,3 +285,86 @@ test('a CEC device with a learned address: <Set Stream Path> to it when the TV r
         shard.stop();
     } finally { Object.assign(fs, real); }
 });
+
+test('a node is not a device: the address the TV saves at wake-up or above other devices is not learned', () => {
+    const {learnAddr, under} = internals;
+    assert.equal(under('3.1.2.0', '3.1.0.0'), true);
+    assert.equal(under('3.1.2.0', '3.0.0.0'), true);
+    assert.equal(under('3.1.0.0', '3.1.0.0'), false);
+    assert.equal(under('3.1.0.0', '3.1.2.0'), false);
+    assert.equal(under('4.1.0.0', '3.0.0.0'), false);
+    const fresh = () => ({'cec:SHIELD': {name: 'SHIELD', port: 3}, 'cec:PlayStation 5': {name: 'PlayStation 5', port: 3, addr: '3.1.2.0'}});
+    // 2026-12-21 on the S93C: the TV woke up, saved 3.1.0.0 (the switch behind the soundbar), the Shield became active
+    let known = fresh();
+    assert.equal(learnAddr(known, {active: null, saved: '3.1.0.0'}, {active: 'SHIELD', saved: '3.1.0.0'}, {idle: '3.1.0.0', manual: ['3.1.1.0']}), false);
+    assert.equal(known['cec:SHIELD'].addr, undefined, 'the address saved while nothing was active');
+    assert.equal(learnAddr(known, {active: null, saved: '3.1.0.0'}, {active: 'SHIELD', saved: '3.1.0.0'}, {manual: ['3.1.1.0']}), false,
+        'without the idle value too: the PS5 and the PC lie under 3.1.0.0');
+    assert.equal(learnAddr(known, {active: 'SHIELD', saved: '3.1.0.0'}, {active: 'SHIELD', saved: '3.1.3.0'}, {idle: '3.1.0.0'}), true,
+        'the same device stays active and the TV caught up with its address');
+    assert.equal(known['cec:SHIELD'].addr, '3.1.3.0');
+    known = fresh();
+    assert.equal(learnAddr(known, {active: 'PlayStation 5', saved: '3.1.2.0'}, {active: 'SHIELD', saved: '3.1.1.0'}, {manual: ['3.1.1.0']}), false, 'a device added by hand has that address');
+    known = fresh();
+    assert.equal(learnAddr(known, {active: 'PlayStation 5', saved: '3.1.2.0'}, {active: 'PlayStation 5', saved: '3.1.3.0'}, {idle: '3.1.0.0'}), false,
+        'the TV called another device while the PS5 stayed active');
+});
+
+test('a switch\'s address kept by an earlier build is not used: the device gets the HDMI key fallback instead', async () => {
+    const fs = require('fs');
+    const factory = require(path.join(__dirname, '../plugins/anynet/index.js'));
+    const real = {openSync: fs.openSync, writeSync: fs.writeSync, closeSync: fs.closeSync}, written = [], commands = [];
+    fs.openSync = function (file) { return file === '/dev/micom-cec' ? 987654 : real.openSync.apply(fs, arguments); };
+    fs.writeSync = function (fd, data) { if (fd === 987654) { written.push(Array.from(data)); return data.length; } return real.writeSync.apply(fs, arguments); };
+    fs.closeSync = function (fd) { if (fd !== 987654) return real.closeSync.apply(fs, arguments); };
+    try {
+        let config = {known: {'cec:SHIELD': {name: 'SHIELD', type: 'PLAYBACK_DEVICE2', port: 3, at: 1, addr: '3.1.0.0'}}, manual: [{name: 'PC', addr: '3.1.1.0'}]};
+        const list = 'A\tis 0 ""\nC\tmemory/system/source_type, value = 16\n';
+        const shard = factory({id: 'anynet', dir: '/nonexistent', config: {get: () => config, set: c => { config = c; }},
+            execute: cmd => {
+                const script = Buffer.from(cmd.split(' ')[1], 'base64').toString();
+                commands.push(script);
+                return Promise.resolve({stdout: /ConnectToDevice/.test(script) ? 'i -1\n' : /input_keyevent/.test(script) ? 'rc=0\n' : list});
+            }});
+        shard.start();
+        const card = await shard.card();
+        const row = card.rows.find(r => r.label === 'SHIELD');
+        assert.deepEqual(await shard.cardSelect(row.id), {ok: true});
+        assert.deepEqual(written, [], 'no <Set Stream Path> to the switch');
+        assert.ok(commands.some(c => /XF86DiscretHDMI3/.test(c)), 'the HDMI 3 key, as without an address');
+        shard.stop();
+    } finally { Object.assign(fs, real); }
+});
+
+test('stop() ends a <Set Stream Path> under way, and a body far over the limit closes the connection', async () => {
+    const fs = require('fs');
+    const factory = require(path.join(__dirname, '../plugins/anynet/index.js'));
+    const real = {openSync: fs.openSync, writeSync: fs.writeSync, closeSync: fs.closeSync}, written = [];
+    fs.openSync = function (file) { return file === '/dev/micom-cec' ? 987654 : real.openSync.apply(fs, arguments); };
+    fs.writeSync = function (fd, data) { if (fd === 987654) { written.push(Array.from(data)); return data.length; } return real.writeSync.apply(fs, arguments); };
+    fs.closeSync = function (fd) { if (fd !== 987654) return real.closeSync.apply(fs, arguments); };
+    try {
+        let config = {manual: [{name: 'PC', addr: '3.1.1.0'}], remember: false};
+        const shard = factory({id: 'anynet', dir: '/nonexistent', config: {get: () => config, set: c => { config = c; }},
+            execute: () => Promise.resolve({stdout: 'C\tmemory/system/source_type, value = 15\nrc=0\n'})});
+        shard.start();
+        const card = await shard.card();
+        const opening = shard.cardSelect(card.rows.find(r => r.label === 'PC').id);
+        shard.stop();
+        const r = await opening;
+        assert.equal(r.ok, false);
+        assert.match(r.note, /switched off/);
+        assert.deepEqual(written, [], 'nothing sent after stop()');
+    } finally { Object.assign(fs, real); }
+    const {EventEmitter} = require('events');
+    const shard = factory({id: 'anynet', dir: '/nonexistent', config: {get: () => ({}), set() {}}, execute: () => Promise.resolve({stdout: ''})});
+    shard.start();
+    let destroyed = false, answered = null;
+    const req = Object.assign(new EventEmitter(), {method: 'POST', url: '/config', headers: {}, setEncoding() {}, destroy() { destroyed = true; }});
+    const res = {writeHead(code) { answered = code; }, end() {}};
+    shard.route(req, res, 'config');
+    for (let i = 0; i < 80; i++) req.emit('data', new Array(16385).join('x'));
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual([answered, destroyed], [400, true]);
+    shard.stop();
+});

@@ -42,8 +42,11 @@ selects the TV's HDMI port. Without CEC the TV cannot tell when such a device is
 **Addresses of CEC devices.** Samsung's API gives a device's name and HDMI port, not its physical address, and the TV
 keeps its device list in memory only. It does save one address: that of the device behind a soundbar or receiver that
 became the active source last. The Shard reads it with the list, and when the TV names another device as the active one
-than at the read before, it keeps that address with the remembered device (the page shows it under
-**Where**; **Forget** drops it). So a device gets its address the first time it becomes the active source while the Shard
+than at the read before, it keeps that address with the remembered device. The TV also saves an address when it wakes
+up or nothing is active: that of the soundbar's input or of a switch behind it (3.1.0.0), which is no device. Such an
+address is not kept: not the one saved while nothing was active, not one another known device or a device added by
+hand lies under, and a kept address like that is not used either. The page shows a kept address under **Where**;
+**Forget** drops it. So a device gets its address the first time it becomes the active source while the Shard
 is on, and from then on the card can reach it when the TV cannot: asleep and missing from the TV's list, or behind a
 switch that is on another input. A device plugged straight into the TV needs none.
 
@@ -180,3 +183,8 @@ Shield and a PS5 behind an HDMI switch behind a Samsung soundbar on HDMI 3:
     that OK only pressed the HDMI 3 key.
   - Not seen on the TV with 0.8.3: a 16-byte received frame (the soundbar sent none during the run); the test uses a
     line captured with 0.8.2, where it showed as Raw.
+- 0.8.4, a fix after a morning on the S93C with 0.8.3: the TV had woken up with `3.1.0.0` saved (the switch behind the soundbar),
+  the Shield then became the active source, and the Shard kept 3.1.0.0 for the Shield. Later, with the Shield asleep
+  and gone from the TV's list, OK on its row sent `<Set Stream Path>` 3.1.0.0, which the switch ignores, and the
+  Shield stayed asleep; the same frame to 3.1.3.0 woke it at once. The address the TV saves while nothing is active,
+  and one other devices lie under, are no longer kept or used.

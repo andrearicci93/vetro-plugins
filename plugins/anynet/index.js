@@ -212,15 +212,36 @@ function onPortNow(list, port, now) {
     return !!list && now - list.at < FRESH_MS && list.current === 12 + port;
 }
 
+// Whether address a lies under address b: 3.1.2.0 under 3.1.0.0 and under 3.0.0.0, not under itself.
+function under(a, b) {
+    var x = a.split('.'), y = b.split('.'), i = 0;
+    while (i < 4 && y[i] !== '0') { if (x[i] !== y[i]) return false; i++; }
+    return i < 4 && x[i] !== '0';
+}
+
 // Learns a CEC device's physical address from two reads in a row. The TV saves an address (SAVED_ADDR) when it calls a
-// device (ConnectToDevice, at once) and when a device says <Active Source>; the device it names as active changes only
-// on <Active Source>. So when that name has changed since the read before, the saved address is that device's. A
-// changed address alone is not: the TV may have called a device that did not answer. The address must lie on the
-// device's HDMI port and be deeper than the port itself (3.1.2.0, not 3.0.0.0: a device on the port needs no address).
+// device (ConnectToDevice, at once), when a device says <Active Source>, and when it wakes up or nothing is active: then
+// it is the address of the soundbar's input or a switch behind it (3.1.0.0), not of a device. So an address is learned
+// for the device the TV names as active when that name changed since the read before, or when the same device stays
+// active and the address went from such a node to one under it (the TV caught up). Never learned: the address the TV
+// saved while nothing was active (o.idle), one that another known device or a device added by hand lies under (a
+// switch), one of a device added by hand (o.manual), one on another HDMI port or equal to the port itself.
 // An address belongs to one device. Returns whether known changed.
-function learnAddr(known, prev, l) {
-    if (!prev || !l.active || !l.saved || prev.active === l.active) return false;
-    var key = 'cec:' + l.active, d = known[key], pa = physAddr(l.saved);
+function learnAddr(known, prev, l, o) {
+    o = o || {};
+    if (!prev || !l.active || !l.saved) return false;
+    if (prev.active === l.active && !(prev.saved && l.saved !== prev.saved && (prev.saved === o.idle || under(l.saved, prev.saved)))) return false;
+    var pa = physAddr(l.saved);
+    if (!pa || pa.text === o.idle) return false;
+    if ((o.manual || []).some(function (a) { return a === pa.text || under(a, pa.text); })) return false;
+    if (Object.keys(known).some(function (k) { return known[k] && known[k].addr && under(known[k].addr, pa.text); })) return false;
+    return keepAddr(known, 'cec:' + l.active, pa.text);
+}
+
+// Keeps a physical address with a remembered device: on the device's HDMI port, deeper than the port itself, and one
+// device per address. Returns whether known changed.
+function keepAddr(known, key, addr) {
+    var d = known[key], pa = physAddr(addr);
     if (!d || !pa || pa.port !== d.port || !pa.bytes[1] && !(pa.bytes[0] & 15) || d.addr === pa.text) return false;
     Object.keys(known).forEach(function (k) { if (known[k] && known[k].addr === pa.text) delete known[k].addr; });
     d.addr = pa.text;
@@ -249,6 +270,8 @@ module.exports = function (ctx) {
     var cfg = { audio: false, hide: [], labels: {}, bus: DEFAULT_BUS, order: [], value: 'port', tvRow: false, unplugged: false, remember: true, fallback: true, known: {}, manual: [] };
     var cache = null;          // last parsed read, with .at
     var pair = null;           // { active, saved } of the read before, for learnAddr
+    var idleAddr = null;       // the address the TV saved while nothing was active (a node, not a device)
+    var runs = 0;              // counts stop(): a <Set Stream Path> under way sends nothing more after it
     var reading = null;        // shared in-flight read
     var rowAction = {};        // row id -> { kind: 'cec', name } | { kind: 'hdmi', port }
     var last = { at: 0, ok: null, note: '' };
@@ -296,7 +319,8 @@ module.exports = function (ctx) {
             if (!old || old.type !== d.type || old.port !== d.port) { known[k] = { name: d.name, type: d.type, port: d.port, at: now }; changed = true; }
             else if (old.addr) known[k] = { name: old.name, type: old.type, port: old.port, at: old.at, addr: old.addr };   // a copy: learnAddr writes to it
         });
-        if (learnAddr(known, pair, l)) changed = true;
+        if (!l.active && l.saved) idleAddr = physAddr(l.saved) ? physAddr(l.saved).text : idleAddr;
+        if (learnAddr(known, pair, l, { idle: idleAddr, manual: cfg.manual.map(function (m) { return m.addr; }) })) changed = true;
         pair = { active: l.active, saved: l.saved };
         if (!changed) return;
         known = keepNewest(known, MAX_KNOWN);
@@ -409,6 +433,9 @@ module.exports = function (ctx) {
         return exec(BUSCTL + ' ConnectToDevice s ' + shq(name) + ' 2>&1', 10000).then(function (out) {
             var o = out.trim();
             var kd = cfg.known['cec:' + name], addr = kd && kd.addr && physAddr(kd.addr) && physAddr(kd.addr).port === port ? kd.addr : null;
+            // An address another known device or a device added by hand lies under is a switch's, kept by an earlier build.
+            if (addr && (cfg.manual.some(function (m) { return under(m.addr, addr); }) ||
+                Object.keys(cfg.known).some(function (k) { return cfg.known[k] && cfg.known[k].addr && under(cfg.known[k].addr, addr); }))) addr = null;
             if (/^i 0$/.test(o)) {
                 // The TV names this device as the active one already and sends nothing. After a device added by hand that is
                 // stale: the switch is on the other input. With the device's address, <Set Stream Path> to it; without,
@@ -452,19 +479,21 @@ module.exports = function (ctx) {
     function streamPath(addr, label, byHand) {
         var pa = physAddr(addr);
         if (!pa) return Promise.resolve({ ok: false, note: 'Bad address' });
-        var frame = [0x0F, 0x86].concat(pa.bytes);
+        var frame = [0x0F, 0x86].concat(pa.bytes), run = runs;
         var onPort = onPortNow(cache, pa.port, Date.now());
         var key = onPort ? Promise.resolve('rc=0') : exec('/usr/bin/input_keyevent XF86DiscretHDMI' + pa.port + ' 2>&1; echo "rc=$?"', 10000);
         return key.then(function (out) {
             var m = /rc=(\d+)\s*$/.exec(out.trim());
             if (!m || m[1] !== '0') return done(false, label, out.trim().slice(0, 40));
             return wait(onPort ? 0 : SETTLE_MS).then(function () {
+                if (run !== runs) return done(false, label, 'the Shard was switched off');
                 sendFrame(frame);
-                return wait(RESEND_MS);
-            }).then(function () {
-                sendFrame(frame);
-                if (byHand) man = { key: 'man:' + pa.text, port: pa.port, at: Date.now(), stale: undefined };
-                return done(true, label + ' (' + pa.text + ')');
+                return wait(RESEND_MS).then(function () {
+                    if (run !== runs) return done(false, label, 'the Shard was switched off');
+                    sendFrame(frame);
+                    if (byHand) man = { key: 'man:' + pa.text, port: pa.port, at: Date.now(), stale: undefined };
+                    return done(true, label + ' (' + pa.text + ')');
+                });
             });
         }).catch(function (e) { return done(false, label, String(e.message || e).slice(0, 40)); });
     }
@@ -764,10 +793,15 @@ module.exports = function (ctx) {
 
     function readJson(req) {
         return new Promise(function (resolve, reject) {
-            var s = '', over = false;
+            var s = '', over = 0;
             req.setEncoding('utf8');
-            // Too large: the rest is read and dropped, so the 400 still reaches the browser (a destroyed socket gave it no answer).
-            req.on('data', function (d) { if (over) return; s += d; if (s.length > 16384) { over = true; s = ''; reject(new Error('Body too large')); } });
+            // Too large: the rest is read and dropped, so the 400 still reaches the browser (a destroyed socket gave it no
+            // answer), up to 1 MB more; past that the connection is closed.
+            req.on('data', function (d) {
+                if (over) { over += d.length; if (over > 1048576) req.destroy(); return; }
+                s += d;
+                if (s.length > 16384) { over = s.length; s = ''; reject(new Error('Body too large')); }
+            });
             req.on('end', function () { if (over) return; try { resolve(s ? JSON.parse(s) : {}); } catch (e) { reject(new Error('Invalid JSON')); } });
             req.on('error', reject);
         });
@@ -783,7 +817,7 @@ module.exports = function (ctx) {
             load();
             try { installTool(); } catch (e) { sniff.error = 'Could not write cecspy: ' + e.message; }
         },
-        stop: function () { cache = null; stopSniffer(); },
+        stop: function () { cache = null; runs++; stopSniffer(); },
         status: function () {
             return {
                 inputs: cache ? items(cache).map(function (it) { return it.label; }).join(', ') : 'not read yet',
@@ -913,5 +947,5 @@ module.exports = function (ctx) {
 
 // Pure helpers, for tests/anynet.test.cjs.
 module.exports.internals = { parseIs: parseIs, parseIi: parseIi, parseSiii: parseSiii, parseList: parseList, directPorts: directPorts,
-    parseFrame: parseFrame, snifferAddress: snifferAddress, manualShown: manualShown, learnAddr: learnAddr, keepNewest: keepNewest, physAddr: physAddr, manualList: manualList,
+    parseFrame: parseFrame, snifferAddress: snifferAddress, manualShown: manualShown, learnAddr: learnAddr, under: under, keepNewest: keepNewest, physAddr: physAddr, manualList: manualList,
     onPortNow: onPortNow };
