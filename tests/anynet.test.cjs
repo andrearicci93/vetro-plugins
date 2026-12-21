@@ -368,3 +368,36 @@ test('stop() ends a <Set Stream Path> under way, and a body far over the limit c
     assert.deepEqual([answered, destroyed], [400, true]);
     shard.stop();
 });
+
+test('behind a soundbar that plays the TV\'s sound, <System Audio Mode Request> follows <Set Stream Path>', async () => {
+    const {receiverInUse} = internals;
+    assert.equal(receiverInUse('i 1\ni 1\n'), true);
+    assert.equal(receiverInUse('i 1\ni 0\n'), false, 'TV speakers');
+    assert.equal(receiverInUse('i 0\ni 1'), false);
+    assert.equal(receiverInUse('Call failed'), false);
+    const fs = require('fs');
+    const factory = require(path.join(__dirname, '../plugins/anynet/index.js'));
+    const real = {openSync: fs.openSync, writeSync: fs.writeSync, closeSync: fs.closeSync};
+    fs.openSync = function (file) { return file === '/dev/micom-cec' ? 987654 : real.openSync.apply(fs, arguments); };
+    fs.closeSync = function (fd) { if (fd !== 987654) return real.closeSync.apply(fs, arguments); };
+    try {
+        for (const [answer, bar, expect] of [['i 1\ni 1\n', true, true], ['i 1\ni 0\n', true, false], ['i 1\ni 1\n', false, false]]) {
+            const written = [];
+            fs.writeSync = function (fd, data) { if (fd === 987654) { written.push(Array.from(data)); return data.length; } return real.writeSync.apply(fs, arguments); };
+            let config = {manual: [{name: 'PC', addr: '3.1.1.0'}], remember: false};
+            const list = (bar ? 'D\t0\tis 0 "Q990H"\tis 0 "AUDIO_SYSTEM"\tii 0 3\n' : '') + 'A\tis 0 ""\nC\tmemory/system/source_type, value = 15\n';
+            const shard = factory({id: 'anynet', dir: '/nonexistent', config: {get: () => config, set: c => { config = c; }},
+                execute: cmd => {
+                    const script = Buffer.from(cmd.split(' ')[1], 'base64').toString();
+                    return Promise.resolve({stdout: /IsReceiverAvailable/.test(script) ? answer : list});
+                }});
+            shard.start();
+            const card = await shard.card();
+            assert.deepEqual(await shard.cardSelect(card.rows.find(r => r.label === 'PC').id), {ok: true});
+            const sam = written.filter(w => w[2] === 0x70);
+            assert.deepEqual(sam, expect ? [[4, 0x05, 0x70, 0x31, 0x10]] : [], 'soundbar ' + bar + ', receiver answer ' + JSON.stringify(answer));
+            assert.equal(written.filter(w => w[2] === 0x86).length, 2);
+            shard.stop();
+        }
+    } finally { Object.assign(fs, real); }
+});

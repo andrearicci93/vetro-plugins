@@ -20,7 +20,7 @@ Vetro dashboard sets the card up and has an **HDMI-CEC log** and a **frame sende
 | a CEC device from the TV's list (`PlayStation 5`, `SHIELD`) | its HDMI port, or `active` when it is the active source | `ConnectToDevice(name)`: the TV sends `<Set Stream Path>`, the device wakes up and becomes the active source, a CEC-aware switch on the way follows, the TV changes to its input. When the TV answers that the device is the active one already and sends nothing (after a device added by hand, when the switch is on the other input), the Shard sends `<Set Stream Path>` to the device's address if it has learned it, otherwise `<Request Active Source>`: the device says `<Active Source>` again and the switch follows it |
 | a remembered CEC device the TV does not list now (it slept through the TV's start) | `not seen` | the same; when the TV refuses: `<Set Stream Path>` to the device's address if the Shard has learned it (the device wakes up and a switch on the way follows), otherwise, with the fallback on, the device's HDMI port |
 | an HDMI port with something plugged in and no CEC device | its name, `active` when shown | the port's source key (`XF86DiscretHDMI<n>`), as Vetro does for inputs |
-| a device added by hand (a PC behind a CEC switch), with its physical address | its HDMI port, or `active` after its OK while the TV stays on that port and no other CEC device becomes the active source | the source key of the address's HDMI port (skipped when a read from the last 4 s shows the TV on it already), then 2 s later `<Set Stream Path>` from the TV to the address, sent twice 1.5 s apart, so a switch or soundbar on the way selects that input |
+| a device added by hand (a PC behind a CEC switch), with its physical address | its HDMI port, or `active` after its OK while the TV stays on that port and no other CEC device becomes the active source | the source key of the address's HDMI port (skipped when a read from the last 4 s shows the TV on it already), then 2 s later `<Set Stream Path>` from the TV to the address, sent twice 1.5 s apart, so a switch or soundbar on the way selects that input; behind a soundbar that plays the TV's sound, then `<System Audio Mode Request>` for the address, which makes it select its HDMI input |
 | `TV` (option) | `active` when the tuner is shown | the TV source key |
 
 The card is read when the Control center opens (one `busctl` round on the TV, at most 2.5 s; an older list is shown with
@@ -89,6 +89,7 @@ through the TV's start is missing from its list (and from Samsung's own Anynet+ 
 | `vconftool get memory/system/source_type` | which input is shown |
 | `vconftool get db/hdmicec_service/second_depth_address` | the address Samsung's CEC service saved for the device behind a soundbar or receiver that became the active source last (read with the list) |
 | `busctl … ConnectToDevice s <name>` | OK on a CEC row |
+| `busctl … IsReceiverAvailable`, `busctl … IsVolumeControlEnable` | after `<Set Stream Path>` to an address behind a soundbar: whether the TV's sound goes to it (read only) |
 | `/usr/bin/input_keyevent XF86DiscretHDMI<n>` / `XF86DiscretSourceTV` | OK on a port row, the TV row or a device added by hand, and the fallback |
 | `ps -eo args` | whether the log helper already runs |
 | `/usr/bin/dotnet cecspy.dll --check-platform`, then `setsid … /usr/bin/dotnet cecspy.dll spy 3600 <keepalive>` | start the log helper in the background (page **Start log**) |
@@ -188,3 +189,7 @@ Shield and a PS5 behind an HDMI switch behind a Samsung soundbar on HDMI 3:
   and gone from the TV's list, OK on its row sent `<Set Stream Path>` 3.1.0.0, which the switch ignores, and the
   Shield stayed asleep; the same frame to 3.1.3.0 woke it at once. The address the TV saves while nothing is active,
   and one other devices lie under, are no longer kept or used.
+- 0.8.4, the same evening: the soundbar was on its eARC input (the TV's own sound) and the TV already on HDMI 3. OK on
+  the PC sent `<Set Stream Path>` 3.1.1.0; the switch moved to the PC (it answered `<Routing Information>` 3.1.1.0),
+  but the soundbar stayed on eARC, so the PC did not show. `<System Audio Mode Request>` 3.1.1.0 to the soundbar made
+  it select HDMI IN 1 at once (IP Control read `HDMI_IN1`), and the PC showed. The Shard now sends that request too.

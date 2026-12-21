@@ -212,6 +212,12 @@ function onPortNow(list, port, now) {
     return !!list && now - list.at < FRESH_MS && list.current === 12 + port;
 }
 
+// IsReceiverAvailable and IsVolumeControlEnable, one reply per line: the TV's sound goes to the audio system.
+function receiverInUse(out) {
+    var l = String(out || '').trim().split('\n');
+    return l.length === 2 && /^i 1$/.test(l[0].trim()) && /^i 1$/.test(l[1].trim());
+}
+
 // Whether address a lies under address b: 3.1.2.0 under 3.1.0.0 and under 3.0.0.0, not under itself.
 function under(a, b) {
     var x = a.split('.'), y = b.split('.'), i = 0;
@@ -474,6 +480,19 @@ module.exports = function (ctx) {
     // to the device's address, twice, so a CEC switch (or soundbar) on the way selects that input.
     function openManual(addr, label) { return streamPath(addr, label, true); }
 
+    // A soundbar or receiver on the way ignores <Set Stream Path> while it plays the TV's own sound (eARC): the TV makes
+    // it select its HDMI input with <System Audio Mode Request> for the new address, which it sends only when it
+    // changes input itself. So the Shard sends that too, when an audio system sits on that HDMI port and the TV's sound
+    // goes to it (IsReceiverAvailable and IsVolumeControlEnable answer 1). Never fails the OK.
+    function audioFollow(pa) {
+        var bar = (cache ? cache.devices : []).concat(Object.keys(cfg.known).map(function (k) { return cfg.known[k]; }))
+            .some(function (d) { return d && /AUDIO_SYSTEM/.test(d.type || '') && d.port === pa.port; });
+        if (!bar) return Promise.resolve();
+        return exec(BUSCTL + ' IsReceiverAvailable 2>&1; ' + BUSCTL + ' IsVolumeControlEnable 2>&1', 6000).then(function (out) {
+            if (receiverInUse(out)) sendFrame([0x05, 0x70].concat(pa.bytes));
+        }, function () { /* the TV did not answer: leave the soundbar as it is */ });
+    }
+
     // byHand false: a CEC device the TV does not answer for, opened by the address learned earlier (it wakes up on
     // <Set Stream Path> and says who it is, so the card needs no mark of its own).
     function streamPath(addr, label, byHand) {
@@ -492,7 +511,7 @@ module.exports = function (ctx) {
                     if (run !== runs) return done(false, label, 'the Shard was switched off');
                     sendFrame(frame);
                     if (byHand) man = { key: 'man:' + pa.text, port: pa.port, at: Date.now(), stale: undefined };
-                    return done(true, label + ' (' + pa.text + ')');
+                    return audioFollow(pa).then(function () { return done(true, label + ' (' + pa.text + ')'); });
                 });
             });
         }).catch(function (e) { return done(false, label, String(e.message || e).slice(0, 40)); });
@@ -947,5 +966,5 @@ module.exports = function (ctx) {
 
 // Pure helpers, for tests/anynet.test.cjs.
 module.exports.internals = { parseIs: parseIs, parseIi: parseIi, parseSiii: parseSiii, parseList: parseList, directPorts: directPorts,
-    parseFrame: parseFrame, snifferAddress: snifferAddress, manualShown: manualShown, learnAddr: learnAddr, under: under, keepNewest: keepNewest, physAddr: physAddr, manualList: manualList,
+    parseFrame: parseFrame, snifferAddress: snifferAddress, manualShown: manualShown, learnAddr: learnAddr, under: under, receiverInUse: receiverInUse, keepNewest: keepNewest, physAddr: physAddr, manualList: manualList,
     onPortNow: onPortNow };
