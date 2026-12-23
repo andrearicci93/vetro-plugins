@@ -35,6 +35,7 @@ dashboard shows under **Vetro Shards → Load plugin catalog**, the source of ev
 | [`vpn`](plugins/vpn) | WireGuard VPN on the TV: NordVPN or your own configs (any provider or server); kill switch, split tunnel | `exec` | piecifra |
 | [`wled-screen-sync`](plugins/wled-screen-sync) | **Ambilight Studio**: lights a WLED strip from the TV picture; discovers controllers with mDNS, optional Home Assistant link | `exec` | KalelAlx |
 | [`xinput-pads`](plugins/xinput-pads) | Teaches the TV's Xbox driver (`xpad`) the XInput-mode controllers it does not know, such as GameSir receivers, after every restart | `exec` | mlopezsegura |
+| [`xtream`](plugins/xtream) | Live-channel catalog and player for an Xtream/IPTV bridge on your LAN; opens a player window on the TV, with a Control center card | `exec` | Guztaver |
 | [`youtube`](plugins/youtube) | **Ad-free YouTube**: Samsung's own YouTube with ads blocked, Shorts hidden and sponsors skipped (TizenTube + SponsorBlock), nothing installed on the TV | `exec` | andrearicci93 |
 
 A Shard can also add **one card to the launcher's Control center** (`controlCenter` in the manifest, used by `home-assistant`; needs Vetro 0.7.0): a short list of rows

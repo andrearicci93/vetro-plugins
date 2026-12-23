@@ -1,0 +1,15 @@
+{
+  "id": "xtream",
+  "apiVersion": 1,
+  "name": "Xtream",
+  "version": "1.0.0",
+  "description": "Live-channel catalog and player for an Xtream/IPTV bridge on your LAN. Talks only to the bridge host:port you set in the Shard.",
+  "author": "Guztaver",
+  "permissions": ["exec"],
+  "main": "index.js",
+  "ui": { "label": "Xtream" },
+  "controlCenter": { "label": "Xtream" },
+  "intercepts": [
+    { "appId": "local.xtream.catalog", "label": "Xtream" }
+  ]
+}

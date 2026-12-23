@@ -360,6 +360,28 @@
       "size": 31898
     },
     {
+      "id": "xtream",
+      "name": "Xtream",
+      "version": "1.0.0",
+      "author": "Guztaver",
+      "description": "Live-channel catalog and player for an Xtream/IPTV bridge on your LAN. Talks only to the bridge host:port you set in the Shard.",
+      "permissions": [
+        "exec"
+      ],
+      "url": "dist/xtream-1.0.0.vplugin",
+      "sha256": "57a5a2ca8f65a1ae064c094733081c4870d98f3771dbf44105835d90d315ca63",
+      "size": 44086,
+      "intercepts": [
+        {
+          "appId": "local.xtream.catalog",
+          "label": "Xtream"
+        }
+      ],
+      "controlCenter": {
+        "label": "Xtream"
+      }
+    },
+    {
       "id": "youtube",
       "name": "Ad-free YouTube",
       "version": "0.5.3",
