@@ -54,6 +54,7 @@ function harness(t, initial) {
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-check-'));
     t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
     let data={...initial}, failRestore=false, rejectPowerOn, rejectInfo, vendorBrand;
+    const infoFor=new Map();
     const writes=[], commands=[], requests=[], power=new Map();
     t.mock.method(http,'request',(opts,onResponse)=>{
         const req=new events.EventEmitter();
@@ -66,7 +67,9 @@ function harness(t, initial) {
             const res=new events.EventEmitter();
             res.statusCode=200;
             let result=opts.port===8001?{device:{PowerState:power.get('tv')||'on'}}:opts.path==='/json/info'
-                ? (opts.host===rejectInfo ? {brand:'Other',ver:'0.15.0',leds:{count:538}}
+                ? (infoFor.has(opts.host) ? infoFor.get(opts.host)
+                    // Not a WLED answer at all: neither brand nor vid.
+                    : opts.host===rejectInfo ? {name:'Other device',ver:'0.15.0',leds:{count:538}}
                     : {brand:opts.host===vendorBrand?'GLEDOPTO':'WLED',vid:2412100,ver:'0.15.0',leds:{count:538}})
                 : opts.path==='/json/cfg'?{private:'omit',hw:{led:{ins:[{type:22,len:538,order:1,pin:[5]}]}}}
                 : {on:power.get(opts.host)??true,bri:60,seg:[{id:0,fx:77}]};
@@ -87,7 +90,7 @@ function harness(t, initial) {
     return {ctx:{dir,config:{get:()=>structuredClone(data),set:v=>{data=structuredClone(v);}},
         execute:async cmd=>{commands.push(cmd);return {exit_code:0,stdout:cmd.includes('MainPID')?'stopped':'inactive'};}},
         writes,commands,requests,power,fail:v=>{failRestore=v;},
-        rejectPowerOn:host=>{rejectPowerOn=host;},rejectInfo:host=>{rejectInfo=host;},vendorBrand:host=>{vendorBrand=host;}};
+        rejectPowerOn:host=>{rejectPowerOn=host;},rejectInfo:host=>{rejectInfo=host;},vendorBrand:host=>{vendorBrand=host;},info:(host,body)=>{infoFor.set(host,body);}};
 }
 
 test('legacy off snapshot survives lost stop and retries failed restore without powering on',async t=>{
@@ -234,6 +237,28 @@ test('a vendor WLED build that reports its own brand is accepted', async t => {
     assert.equal(probe.code, 200);
     assert.equal(probe.body.leds, 538);
     assert.equal((await routeCall(route, 'POST', 'settings', {Wled: '192.168.2.60'})).code, 200);
+});
+
+test('a WLED answer without a string brand or a numeric vid is refused', async t => {
+    const h = harness(t, {Wled: '127.0.0.1'});
+    const create = require('../plugins/wled-screen-sync/settings');
+    const route = create(h.ctx, () => ({state: 'active'}), () => {});
+    const leds = {count: 538};
+    const bad = {
+        '192.168.2.61': {vid: 2412100, ver: '0.15.0', leds},                   // brand missing
+        '192.168.2.62': {brand: 42, vid: 2412100, ver: '0.15.0', leds},        // brand not a string
+        '192.168.2.63': {brand: 'WLED', vid: '2412100', ver: '0.15.0', leds},  // vid not a number
+        '192.168.2.64': {brand: 'WLED', ver: '0.15.0', leds}                   // vid missing
+    };
+    for (const address of Object.keys(bad)) {
+        h.info(address, bad[address]);
+        const probe = await routeCall(route, 'POST', 'wled-probe', {address});
+        assert.equal(probe.code, 400, address);
+        assert.equal(probe.body.error, 'Invalid WLED response', address);
+        assert.equal((await routeCall(route, 'POST', 'settings', {Wled: address})).code, 400, address);
+    }
+    assert.equal(h.writes.length, 0);
+    assert.equal(h.ctx.config.get().Wled, '127.0.0.1');
 });
 
 test('unreachable prior WLED controller does not lock out target switching and stale preview is cleared', async t => {
