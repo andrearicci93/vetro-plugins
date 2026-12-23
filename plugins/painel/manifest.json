@@ -1,0 +1,11 @@
+{
+  "id": "painel",
+  "apiVersion": 1,
+  "name": "TV Panel",
+  "version": "0.33.0",
+  "description": "Remote-friendly TV panel for News, Desporto, EPG alerts and Notification Center: switch Shards, pick sources, do not disturb, queue. PT/EN.",
+  "author": "mclaudiopt",
+  "permissions": [],
+  "main": "index.js",
+  "ui": { "label": "TV Panel" }
+}

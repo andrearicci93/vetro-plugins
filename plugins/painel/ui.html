@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080">
+<meta name="color-scheme" content="dark">
+<title>Painel TV</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #05060a; color: #fff;
+  font-family: Outfit, "SamsungOne", "Segoe UI", Roboto, sans-serif; }
+#app { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #04050a; }
+svg { display: block; }
+.screen { position: absolute; left: 190px; top: 0; width: 1730px; height: 1000px; animation: entra .35s ease-out both; }
+.screen[hidden] { display: none; }
+@keyframes entra { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }
+h1 { position: absolute; left: 96px; top: 56px; font-size: 64px; font-weight: 600; line-height: 80px; white-space: nowrap; }
+#clock { position: absolute; right: 96px; top: 56px; font-size: 48px; color: #aab2c8; font-weight: 300; line-height: 80px; }
+.sub, .msg { position: absolute; font-size: 34px; color: #b9c8de; white-space: nowrap; }
+.sub { left: 80px; top: 122px; font-size: 30px; }
+.msg { left: 48px; bottom: 54px; line-height: 52px; }
+.msg.err { color: #ff8a93; }
+.msg.ok { color: #4ade80; }
+.list { position: absolute; left: 62px; top: 150px; width: 1650px; height: 850px; overflow: hidden; padding: 18px; }
+.item, .dnd-switch, .btn { border: 0; background: rgba(255,255,255,.09); border-radius: 36px;
+  transition: transform .16s ease-out, background-color .16s; cursor: pointer; }
+.item.focused, .btn.focused, .dnd-switch.focused { background: #fff; color: #05060a;
+  box-shadow: 0 20px 50px rgba(0,0,0,.55); }
+.item.focused div, .item.focused span, .dnd-switch.focused div, .dnd-switch.focused span, .btn.focused div, .btn.focused span { color: #0c1226; }
+
+/* Palco: filas de blocos e pilulas */
+.nav { position: absolute; left: 0; top: 0; bottom: 0; width: 190px; background: rgba(255,255,255,.07); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 2; }
+.side { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 0 0 auto; width: 150px; height: 112px; margin: 7px 0; border-radius: 30px; font-size: 28px; line-height: 36px; white-space: nowrap; cursor: pointer; transition: transform .15s ease-out, background-color .15s ease-out; }
+.side.sel { background: #38bdf8; color: #05060a; font-weight: 600; }
+.side.warn { color: #f5c400; } .side.warn.sel { color: #05060a; }
+.side.focused { background: #fff; color: #05060a; transform: scale(1.05); box-shadow: 0 16px 36px rgba(0,0,0,.5); }
+.side.sel.focused { color: #1d4ed8; }
+#wall { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; }
+#clock.big { top: 36px; font-size: 112px; line-height: 112px; color: #fff; text-align: right; }
+#clock.big small { display: block; font-size: 30px; line-height: 40px; color: #aab2c8; }
+.pill, .chip, .tile { flex: 0 0 auto; cursor: pointer; border: 0; background: rgba(255,255,255,.09); transition: transform .16s ease-out, background-color .16s; }
+.pill { display: flex; align-items: center; height: 108px; padding: 0 52px; margin-right: 28px; border-radius: 54px; font-size: 38px; font-weight: 500; white-space: nowrap; }
+.pill svg { margin-right: 20px; }
+.pill.small { height: 76px; padding: 0 38px; margin-right: 14px; border-radius: 38px; font-size: 34px; color: #97a0b8; background: transparent; }
+.pill.small.sel { background: rgba(255,255,255,.14); color: #fff; }
+.pill .sw { margin-left: 28px; }
+h2 { position: absolute; left: 96px; font-size: 36px; font-weight: 600; white-space: nowrap; }
+.h-shards { top: 196px; } .h-tests { top: 678px; } h2[hidden] { display: none; }
+.opt-row { display: flex; flex-wrap: wrap; align-items: center; flex: 0 0 auto; width: 100%; min-height: 88px; margin-bottom: 12px; padding: 0 20px 0 260px; border-radius: 30px; background: rgba(255,255,255,.08); position: relative; }
+.opt-row b { position: absolute; left: 32px; top: 23px; color: #cfd6e8; width: 220px; font-size: 30px; line-height: 42px; font-weight: 600; white-space: nowrap; }
+.opt-row .chip { height: 64px; line-height: 64px; padding: 0 22px; font-size: 28px; margin: 12px 10px 12px 0; }
+.opt-row .chip.on::before { margin-right: 8px; }
+.sound-list { position: absolute; right: 96px; top: 150px; width: 420px; z-index: 3; padding: 18px; background: #11151d; border: 2px solid #3a4356; border-radius: 22px; box-shadow: 0 30px 70px rgba(0,0,0,.6); }
+.sound-list .chip { display: block; width: 100%; text-align: left; margin: 0 0 8px; }
+.opt-row small { font-size: 28px; color: #cfd6e8; padding: 4px 24px; border-radius: 26px; background: rgba(255,255,255,.1); }
+#config-list { position: absolute; left: 62px; top: 190px; width: 1606px; height: 720px; }
+#config-list .opt-row { padding-left: 340px; } #config-list .opt-row b { width: 300px; overflow: hidden; text-overflow: ellipsis; }
+#config-list .opt-row .chip { width: 212px; padding: 0; text-align: center; font-size: 28px; margin: 12px 8px 12px 0; }
+#test-list { position: absolute; left: 0; top: 0; width: 1730px; height: 1000px; padding: 0; }
+.test-row { display: flex; align-items: center; height: 112px; }
+.test-row b { display: flex; align-items: center; width: 300px; font-size: 38px; font-weight: 600; }
+.test-row b .dot { width: 22px; height: 22px; border-radius: 11px; box-shadow: none; }
+.test-row .pill { height: 84px; font-size: 34px; padding: 0 40px; margin-right: 22px; }
+#home-shards { position: absolute; left: 62px; top: 236px; width: 1660px; height: 740px; display: flex; flex-wrap: wrap; align-content: flex-start; overflow: hidden; padding: 34px; }
+.tile { position: relative; width: 364px; height: 420px; margin: 0 34px 34px 0; border-radius: 40px; padding: 36px; background: #1b2033; }
+.tile .disc { position: absolute; left: 36px; top: 36px; width: 116px; height: 116px; border-radius: 58px; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; }
+.tile b { position: absolute; left: 36px; top: 186px; width: 300px; font-size: 48px; font-weight: 600; line-height: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .cap { position: absolute; left: 36px; top: 254px; width: 292px; font-size: 28px; line-height: 38px; opacity: .8; }
+.tile small { position: absolute; left: 36px; bottom: 34px; font-size: 30px; font-weight: 600; display: flex; align-items: center; }
+.dot { display: inline-block; flex: 0 0 auto; width: 20px; height: 20px; margin-right: 14px; border-radius: 10px; background: #4ade80; box-shadow: 0 0 14px rgba(74,222,128,.8); }
+.tile.off { color: #97a0b8; background: #151827; }
+.tile.off .disc { background: rgba(255,255,255,.07); }
+.tile.off .dot { background: transparent; box-shadow: none; border: 3px solid #97a0b8; }
+.tile.focused { box-shadow: 0 0 0 6px #fff, 0 30px 60px rgba(0,0,0,.6); transform: scale(1.05); }
+#home-shards.dense .tile { height: 270px; padding: 28px; }
+#home-shards.dense .disc { left: 28px; top: 28px; width: 84px; height: 84px; border-radius: 42px; }
+#home-shards.dense .disc svg { width: 46px; height: 46px; }
+#home-shards.dense .tile b { left: 28px; top: 126px; font-size: 42px; line-height: 52px; }
+#home-shards.dense .cap { display: none; }
+#home-shards.dense .tile small { left: 28px; bottom: 26px; font-size: 28px; }
+#home-lang { position: absolute; left: 1000px; top: 134px; display: flex; }
+#home-lang .chip { height: 62px; line-height: 62px; margin: 0 10px 0 0; padding: 0 26px; }
+#home-status { position: absolute; left: 96px; top: 140px; display: flex; }
+.st { display: flex; align-items: center; height: 56px; padding: 0 28px 0 22px; margin-right: 18px; border-radius: 28px; font-size: 28px; background: rgba(255,255,255,.09); color: #cfd6e8; white-space: nowrap; }
+.st .dot { width: 16px; height: 16px; margin-right: 12px; }
+.st.warn .dot { background: #f5c400; box-shadow: 0 0 14px rgba(245,196,0,.7); }
+.st.wait .dot { background: #97a0b8; box-shadow: none; }
+#wall { opacity: .55; }
+.pill.focused, .chip.focused, .pill.small.focused { background: #fff; color: #05060a; transform: scale(1.05); box-shadow: 0 20px 40px rgba(0,0,0,.5); }
+#shard-acts { position: absolute; right: 96px; top: 54px; display: flex; }
+#shard-acts .pill { height: 76px; margin: 0 0 0 24px; padding: 0 36px; border-radius: 38px; font-size: 30px; }
+#shard-acts .sw { margin-left: 20px; width: 70px; height: 38px; }
+#shard-acts .sw i { top: 4px; left: 4px; width: 30px; height: 30px; }
+#shard-acts .sw.on i { left: 36px; }
+#shard-title { left: 48px; top: 54px; font-size: 60px; line-height: 76px; display: flex; align-items: center; }
+.hdisc { display: flex; align-items: center; justify-content: center; width: 76px; height: 76px; margin-right: 24px; border-radius: 38px; background: rgba(255,255,255,.18); }
+.hdisc svg { width: 44px; height: 44px; }
+#shard-subjects { position: absolute; left: 48px; right: 96px; top: 162px; display: flex; }
+.subject { flex: 1 1 0; max-width: 460px; min-width: 0; height: 104px; margin-right: 24px; border-radius: 52px; background: rgba(255,255,255,.1); display: flex; align-items: center; padding: 0 28px; font-size: 32px; white-space: nowrap; cursor: pointer; transition: transform .15s ease-out, background-color .15s ease-out; }
+.subject span { overflow: hidden; text-overflow: ellipsis; }
+.subject.on { background: #38bdf8; color: #05060a; font-weight: 600; }
+.crest { position: relative; flex: 0 0 auto; width: 72px; height: 72px; margin-right: 22px; border-radius: 36px; overflow: hidden; line-height: 72px; text-align: center; font-size: 28px; font-style: normal; font-weight: 700; color: #fff; }
+.crest img { position: absolute; left: 8px; top: 8px; width: 56px; height: 56px; }
+#shard-sections { position: absolute; left: 48px; top: 286px; display: flex; }
+.section { margin-right: 16px; padding: 6px 32px; background: rgba(255,255,255,.07); border-radius: 29px; font-size: 32px; line-height: 46px; white-space: nowrap; cursor: pointer; transition: transform .15s ease-out, background-color .15s ease-out; }
+.section.on { box-shadow: inset 0 0 0 4px #38bdf8; font-weight: 600; }
+.subject.focused, .section.focused { background: #fff; color: #05060a; transform: scale(1.05); box-shadow: 0 16px 36px rgba(0,0,0,.5); }
+.subject.on.focused, .section.on.focused { color: #1d4ed8; }
+#shard-section { left: auto; right: 96px; top: 292px; font-size: 28px; font-weight: 400; line-height: 46px; color: #c3c9da; }
+#shard-chips { position: absolute; left: 30px; top: 356px; width: 1622px; height: 612px; padding: 16px 18px; display: flex; flex-wrap: wrap; align-content: flex-start; }
+.chip { height: 70px; line-height: 70px; padding: 0 30px; margin: 0 14px 14px 0; border-radius: 35px; font-size: 30px; color: #e3e7f2; white-space: nowrap; }
+.chip.on { background: #38bdf8; color: #05060a; font-weight: 700; }
+.chip.on::before { content: "\2713"; margin-right: 12px; font-weight: 700; }
+.chip.off { color: #97a0b8; }
+#shard-chips .prog { width: 100%; height: 56px; line-height: 56px; margin-bottom: 8px; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+#shard-chips .opt-row { padding-left: 300px; } #shard-chips .opt-row b { width: 260px; }
+.chip.focused.on { background: #fff; color: #1d4ed8; }
+.sw { position: relative; display: inline-block; width: 100px; height: 56px; border-radius: 28px; background: rgba(255,255,255,.2); }
+.sw i { position: absolute; top: 6px; left: 6px; width: 44px; height: 44px; border-radius: 22px; background: #fff; }
+.sw.on { background: #1ea7ff; }
+.sw.on i { left: 50px; }
+.focused .sw:not(.on) { background: #9aa2b5; }
+
+/* Labs e Apoiar */
+.card { position: absolute; left: 48px; top: 220px; width: 1586px; display: flex; align-items: center; padding: 44px; border-radius: 48px; background: rgba(255,255,255,.08); font-size: 36px; line-height: 56px; }
+
+/* Fila */
+#queue-list { top: 172px; height: 790px; }
+.lane-title { display: inline-block; font-size: 30px; font-weight: 700; color: #4ade80; margin: 4px 0 16px 8px; padding: 6px 28px; border-radius: 30px; background: rgba(74,222,128,.14); }
+.queue-item { padding: 22px 36px; margin-bottom: 20px; border-left: 16px solid transparent; border-radius: 36px; }
+.queue-item.lane-bar { border-left-color: #e0283c; } .queue-item.lane-corner { border-left-color: #16a34a; } .queue-item.lane-panel { border-left-color: #f5c400; }
+.queue-item.focused { border-color: #f5c400; }
+.q-top { display: flex; align-items: center; justify-content: space-between; }
+.q-title { flex: 1; min-width: 0; font-size: 42px; font-weight: 700; }
+.q-chip { font-size: 30px; font-weight: 700; padding: 8px 24px; border-radius: 30px; margin-left: 28px; background: #283652; white-space: nowrap; }
+.q-chip.showing { background: #16a34a; }
+.queue-item .item-meta { font-size: 30px; color: #b9c8de; margin-top: 8px; }
+.empty-box { width: 100%; border: 6px dashed #2a4a7a; border-radius: 48px; padding: 70px 44px; text-align: center; color: #cfd6e8; }
+.empty-box svg { margin: 0 auto 20px; color: #4ade80; }
+.empty-title { font-size: 56px; font-weight: 700; margin-bottom: 16px; }
+.empty-text { font-size: 34px; color: #b9c8de; }
+
+/* Nao incomodar */
+.dnd-switch { position: absolute; left: 80px; top: 180px; width: 900px; height: 190px; display: flex; align-items: center; justify-content: space-between; padding: 0 70px; }
+.dnd-switch-label { font-size: 30px; font-weight: 700; color: #b9c8de; }
+.dnd-switch-state { font-size: 58px; font-weight: 700; line-height: 70px; }
+.dnd-switch.on .dnd-switch-state { color: #f5c400; }
+.focused.dnd-switch .dnd-switch-state { color: #0c1226; }
+.dnd-switch-hint { font-size: 28px; color: #b9c8de; }
+.sw-big { flex: 0 0 auto; width: 150px; height: 80px; border-radius: 40px; }
+.sw-big i { top: 8px; left: 8px; width: 64px; height: 64px; border-radius: 32px; }
+.sw-big.on i { left: 78px; }
+.dnd-state, .dnd-detail, .dnd-remaining { position: absolute; left: 80px; white-space: nowrap; }
+.dnd-state { top: 420px; font-size: 56px; font-weight: 700; }
+.dnd-detail { top: 500px; font-size: 36px; color: #b9c8de; }
+.dnd-remaining { top: 560px; font-size: 40px; font-weight: 700; color: #f5c400; }
+.dnd-remaining.off { color: #4ade80; }
+.dnd-label { position: absolute; left: 80px; top: 660px; font-size: 32px; color: #b9c8de; }
+.dnd-buttons { position: absolute; left: 80px; top: 712px; width: 1600px; display: flex; justify-content: space-between; }
+.btn { font-family: inherit; font-size: 46px; font-weight: 700; color: #fff; }
+.dnd-btn { width: 296px; height: 100px; border-radius: 50px; }
+
+/* Confirmacao e teclas */
+#confirm { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 20; background: rgba(5,9,20,.9); }
+#confirm[hidden] { display: none; }
+.confirm-box { position: absolute; left: 460px; top: 320px; width: 1000px; height: 420px; border-radius: 34px; background: #173560; padding: 56px 60px; }
+.confirm-box h2 { position: static; font-size: 58px; }
+.confirm-box p { font-size: 38px; margin-top: 18px; }
+.confirm-btns { position: absolute; left: 60px; bottom: 50px; display: flex; }
+.confirm-btns .btn { width: 300px; height: 110px; margin-right: 40px; }
+footer { position: absolute; left: 238px; bottom: 54px; font-size: 30px; line-height: 52px; white-space: nowrap; }
+footer .key { display: inline-block; padding: 0 18px; margin: 0 10px 0 30px; border-radius: 10px; border: 3px solid #fff; font-weight: 700; line-height: 46px; }
+footer .key:first-child { margin-left: 0; }
+
+/* Testes: Como aparece, separadores e nota */
+.como { position: absolute; left: 96px; top: 150px; width: 1560px; border-radius: 36px; background: rgba(255,255,255,.07); padding: 18px 28px 8px; }
+.como h3, .oque h3 { font-size: 28px; color: #97a0b8; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 6px; }
+.lin { display: flex; align-items: center; height: 84px; }
+.lin b { width: 170px; font-size: 32px; font-weight: 600; color: #cfd6e8; }
+.lin .chip { margin: 0 12px 0 0; height: 62px; line-height: 62px; padding: 0 26px; font-size: 28px; }
+.oque { position: absolute; left: 96px; top: 476px; width: 1560px; }
+.tabs { display: flex; margin: 6px 0 18px; }
+.tabs .pill.small { display: flex; align-items: center; height: 72px; font-size: 32px; padding: 0 34px; margin-right: 12px; background: rgba(255,255,255,.08); color: #cfd6e8; }
+.tabs .pill.small .dot { width: 20px; height: 20px; border-radius: 10px; margin-right: 16px; box-shadow: none; }
+.tabs .pill.small.sel { background: #38bdf8; color: #05060a; font-weight: 700; }
+.trow { display: flex; align-items: center; height: 104px; }
+.trow b { width: 260px; font-size: 36px; font-weight: 600; }
+.trow .pill { height: 80px; font-size: 32px; padding: 0 38px; margin-right: 18px; }
+.trow.tight { height: 70px; }
+.trow.tight b { width: 460px; font-size: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trow.tight .pill { height: 60px; font-size: 30px; padding: 0 28px; margin-right: 14px; }
+#tests-msg { left: 360px; top: 70px; bottom: auto; }
+.nota { position: absolute; left: 96px; top: 924px; font-size: 28px; color: #97a0b8; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="clock"></div>
+  <div class="nav" id="home-nav"></div>
+  <section id="screen-menu" class="screen">
+    <h1>Painel TV</h1>
+    <div class="msg" id="home-msg" role="status"></div>
+    <div id="home-status"></div>
+    <div id="home-lang"></div>
+    <div id="home-shards"></div>
+  </section>
+
+  <section id="screen-shard" class="screen" hidden>
+    <h1 id="shard-title">Shard</h1>
+    <div class="msg" id="shard-msg" role="status"></div>
+    <div id="shard-acts"></div>
+    <div id="shard-subjects"></div>
+    <div id="shard-sections"></div>
+    <h2 id="shard-section"></h2>
+    <div id="shard-chips" class="list"></div>
+  </section>
+
+  <section id="screen-config" class="screen" hidden>
+    <h1>Definições</h1>
+    <div class="msg" id="config-msg" role="status"></div>
+    <div id="config-list" class="list"></div>
+  </section>
+
+  <section id="screen-queue" class="screen" hidden>
+    <h1>Fila de avisos</h1>
+    <div class="sub" id="queue-sub"></div>
+    <div class="msg" id="queue-msg" role="status"></div>
+    <div class="list" id="queue-list"></div>
+  </section>
+
+  <section id="screen-dnd" class="screen" hidden>
+    <h1>Não incomodar</h1>
+    <div class="dnd-state" id="dnd-state">A carregar…</div>
+    <div class="dnd-detail" id="dnd-detail"></div>
+    <div class="dnd-switch off" id="dnd-switch">
+      <div class="dnd-switch-text">
+        <div class="dnd-switch-label">Não incomodar</div>
+        <div class="dnd-switch-state" id="dnd-switch-state">A verificar…</div>
+        <div class="dnd-switch-hint" id="dnd-switch-hint">OK para ligar ou desligar</div>
+      </div>
+      <div class="sw sw-big" id="dnd-sw"><i></i></div>
+    </div>
+    <div class="dnd-remaining off" id="dnd-remaining"></div>
+    <div class="msg" id="dnd-msg" role="status"></div>
+    <div class="dnd-label">Duração do silêncio</div>
+    <div class="dnd-buttons" id="dnd-buttons">
+      <button type="button" class="btn dnd-btn" data-minutes="15">15 min</button>
+      <button type="button" class="btn dnd-btn" data-minutes="30">30 min</button>
+      <button type="button" class="btn dnd-btn" data-minutes="60">60 min</button>
+      <button type="button" class="btn dnd-btn" data-minutes="120">120 min</button>
+      <button type="button" class="btn dnd-btn" data-minutes="0">Desligar</button>
+    </div>
+  </section>
+
+  <div id="confirm" hidden>
+    <div class="confirm-box">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="confirm-btns">
+        <button type="button" class="btn" id="confirm-yes">Sim</button>
+        <button type="button" class="btn" id="confirm-no">Não</button>
+      </div>
+    </div>
+  </div>
+
+  <footer><span class="key">▲ ▼ ◀ ▶</span> mover <span class="key">OK</span> confirmar <span class="key">Voltar</span> voltar</footer>
+</div>
+<script>(function(){function f(){var a=document.getElementById("app");if(!a){return;}var s=window.innerWidth/1920;if(s<0.5){s=1;}if(!(s>0)){s=1;}if(s>1){s=1;}a.style.transformOrigin="0 0";a.style.transform="scale("+s+")";document.documentElement.style.width=Math.round(1920*s)+"px";document.documentElement.style.height=Math.round(1080*s)+"px";document.body.style.width=Math.round(1920*s)+"px";document.body.style.height=Math.round(1080*s)+"px";}f();window.addEventListener("resize",f);})();</script>
+<script>window.__PAINEL_NONCE__ = "__PAINEL_NONCE_VALUE__";</script>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

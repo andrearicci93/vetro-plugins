@@ -231,6 +231,17 @@
       "size": 494396
     },
     {
+      "id": "painel",
+      "name": "TV Panel",
+      "version": "0.33.0",
+      "author": "mclaudiopt",
+      "description": "Remote-friendly TV panel for News, Desporto, EPG alerts and Notification Center: switch Shards, pick sources, do not disturb, queue. PT/EN.",
+      "permissions": [],
+      "url": "dist/painel-0.33.0.vplugin",
+      "sha256": "8a4f148f66f35536f218fdbdb337b5983c9dedad78b80b6b7327bc777dd9ec66",
+      "size": 226828
+    },
+    {
       "id": "prometheus",
       "name": "Prometheus exporter",
       "version": "1.0.0",
