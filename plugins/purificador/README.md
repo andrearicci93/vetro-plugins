@@ -23,9 +23,10 @@ scene the Shard sends, with example values: they are not photos of a TV.
 - The page shows the current state (PM2.5, allergen index, temperature, humidity, filters) and every field the
   appliance reports, with how sure its meaning is.
 - While an address is set it stays subscribed to the appliance and sends notices (source `purificador`) to
-  Notification Center, judged at most once a minute and only after two readings agree:
-  - PM2.5 above 35 ("fraca") or above 55 ("má"), and back under 12 ("boa"); repeated every 2 hours while bad;
-  - pre-filter or HEPA filter at 10% or less.
+  Notification Center, judged at most once a minute:
+  - PM2.5 above 35 ("fraca") or above 55 ("má"), and back under 12 ("boa"), only after two readings agree;
+    repeated every 2 hours while the current reading is still above 35;
+  - pre-filter or HEPA filter at 10% or less, on the first reading that shows it.
 - The air notice is a small animated card in the top right corner (PM2.5 and allergen gauges).
 
 Routes under `/plugins/purificador/api/`: `ui` (page), `state` (the full state reported by the appliance, device
@@ -39,7 +40,8 @@ No permissions (`permissions: []`), no `exec`, no downloaded code. It talks to t
 
 ## Tested
 
-With an AC3210/12 and a Samsung TV running Vetro. Other Philips models that speak the same CoAP protocol may
+Samsung Q70C (Tizen 9), Vetro 0.7.9, with an AC3210/12. This exact bundle was not installed: the version installed on
+that TV differs in the page texts and in the fixes made during review, which are covered by tests only. Other Philips models that speak the same CoAP protocol may
 report different fields and have not been tried.
 
 ## Credits and licence

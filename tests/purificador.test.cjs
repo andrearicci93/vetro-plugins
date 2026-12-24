@@ -110,3 +110,86 @@ test('the page never injects appliance text as HTML', () => {
   const page = fs.readFileSync(path.join(DIR, 'ui.html'), 'utf8');
   assert.doesNotMatch(page, /innerHTML|insertAdjacentHTML|document\.write/);
 });
+
+test('"bad air" is repeated only while the reading itself is above 35', () => {
+  let memory = { level: 2, sentAt: 0 };
+  const at = pm => alerts.step(Object.assign({}, STATE, { D03221: pm, D0540E: 4000 }), memory, 3 * 3600 * 1000);
+  assert.deepEqual(at(14).notices, []);
+  assert.deepEqual(at(35).notices, []);
+  const bad = at(60).notices;
+  assert.equal(bad.length, 1);
+  assert.equal(bad[0].notice.level, 'alert');
+  assert.match(bad[0].notice.message, /PM2\.5 60 /);
+});
+
+test('a refused notice does not make the memory change at every reading', () => {
+  let memory = {};
+  const seen = new Set();
+  for (let i = 1; i <= 60; i++) {
+    const result = alerts.step(Object.assign({}, STATE, { D03221: 90 }), memory, 1e9 + i * 60000);
+    memory = result.memory;   // the hub refused: the memory of the notice is not applied
+    seen.add(JSON.stringify(memory));
+  }
+  assert.equal(seen.size, 2);
+});
+
+// The Shard against a fake purifier, with the Notification Center request replaced by one the test controls.
+async function withHub(run) {
+  const http = require('node:http');
+  const { EventEmitter } = require('node:events');
+  const original = http.request;
+  const sent = [];
+  http.request = (options, onResponse) => {
+    const req = new EventEmitter();
+    req.setTimeout = () => {};
+    req.abort = () => { req.aborted = true; setImmediate(() => req.emit('error', new Error('aborted'))); };
+    req.end = () => sent.push({ req, answer(code) {
+      const res = new EventEmitter();
+      res.statusCode = code;
+      res.resume = () => {};
+      onResponse(res);
+      res.emit('end');
+    } });
+    return req;
+  };
+  const device = await fakePurifier(encrypt(JSON.stringify({ state: { reported: Object.assign({}, STATE, { D0520D: 40 }) } })));
+  let store = { host: '127.0.0.1' }, writes = 0;
+  const shard = factory({ id: 'purificador', dir: DIR, port: device.port,
+    config: { get: () => JSON.parse(JSON.stringify(store)), set: s => { writes++; store = s; } } });
+  try {
+    shard.start();
+    for (let i = 0; i < 200 && !sent.length; i++) await new Promise(r => setTimeout(r, 10));
+    assert.equal(sent.length, 1);
+    await run({ shard, sent, writes: () => writes, store: () => store });
+  } finally {
+    shard.stop();
+    device.close();
+    http.request = original;
+  }
+}
+const settle = () => new Promise(r => setTimeout(r, 30));
+
+test('stop() ends the notice in flight: nothing else is sent or written', () => withHub(async ({ shard, sent, writes }) => {
+  const before = writes();
+  shard.stop();
+  sent[0].answer(200);
+  await settle();
+  assert.equal(sent[0].req.aborted, true);
+  assert.equal(sent.length, 1);
+  assert.equal(writes(), before);
+}));
+
+test('another appliance starts with an empty alert memory', () => withHub(async ({ shard, store }) => {
+  assert.ok(store().alerts);
+  shard.stop();
+  await call(shard, 'POST', 'config', JSON.stringify({ host: '192.168.0.50' }), 'application/json');
+  assert.equal(store().alerts, undefined);
+}));
+
+test('an address with leading zeros is refused', async () => {
+  const shard = factory({ id: 'purificador', dir: DIR, config: { get: () => ({}), set: () => {} } });
+  shard.stop();
+  for (const host of ['010.0.0.1', '192.168.01.5']) {
+    assert.equal((await call(shard, 'POST', 'config', JSON.stringify({ host }), 'application/json')).status, 400, host);
+  }
+});

@@ -1,6 +1,6 @@
 // Decide que avisos mandar a Central. Sem rede nem relogio proprio: recebe o estado e a hora. ES5.
 // PM2.5: >35 fraca, >55 ma, <12 normal; entre 12 e 35 fica como estava.
-var REPEAT = 2 * 3600 * 1000; // continua mau: repetir
+var REPEAT = 2 * 3600 * 1000; // a leitura atual continua acima de 35: repetir
 var AGAIN = 5 * 60 * 1000;    // o mesmo nivel nao volta a avisar antes disto
 var CONFIRM = 2;              // leituras seguidas para mudar de nivel (um pico solto nao conta)
 
@@ -105,20 +105,21 @@ exports.step = function (state, memory, now) {
     var wanted = levelFor(pm, level);
     if (wanted === level) {
       m.pending = null; m.count = 0;
-      if (level > 0 && now - (m.sentAt || 0) >= REPEAT) {
-        out.push({ kind: 'air', notice: air(level, pm), memory: { sentAt: now, told: true } });
+      // entre 12 e 35 o nivel mantem-se, mas nao se repete um aviso que a leitura ja nao confirma
+      if (level > 0 && pm > 35 && now - (m.sentAt || 0) >= REPEAT) {
+        out.push({ kind: 'air', notice: air(level, pm), memory: { sentAt: now } });
       }
     } else {
-      m.count = m.pending === wanted ? (m.count || 0) + 1 : 1;
+      // com limite: se a Central recusar o aviso, a memoria nao muda (e nao se grava) a cada avaliacao
+      m.count = m.pending === wanted ? Math.min(CONFIRM, (m.count || 0) + 1) : 1;
       m.pending = wanted;
       if (m.count >= CONFIRM) {
         var seen = copy(m.seen || {}), notice = null;
         if (!(now - (seen[wanted] || 0) < AGAIN)) notice = air(wanted, pm);
         var change = { level: wanted, pending: null, count: 0 };
-        if (wanted === 0) change.told = false;
         if (notice) {
           seen[wanted] = now;
-          change.seen = seen; change.sentAt = now; change.told = wanted > 0;
+          change.seen = seen; change.sentAt = now;
           out.push({ kind: 'air', notice: notice, memory: change });
         } else {
           var k;

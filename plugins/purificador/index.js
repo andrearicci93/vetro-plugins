@@ -10,7 +10,8 @@ var STALE = 180000;  // leitura velha demais para o cartao a dar como boa
 var NOTIFY = '/plugins/notification-center/api/notify';
 
 function privateIp(h) {
-  var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(h || ''));
+  // sem zeros a esquerda: ha quem leia 010 como octal
+  var m = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.exec(String(h || ''));
   if (!m || m.slice(1).some(function (n) { return +n > 255; })) return false;
   return +m[1] === 10 || (+m[1] === 192 && +m[2] === 168) || (+m[1] === 172 && +m[2] >= 16 && +m[2] < 32);
 }
@@ -18,6 +19,7 @@ function privateIp(h) {
 module.exports = function (ctx) {
   var state = null, at = 0, error = null, stopped = false, sub = null, again = null, evaluated = 0;
   var memory = null, sending = false, noticeError = null, noticeAt = 0;
+  var request = null, run = 0; // o pedido a Central em curso; run muda quando deve ser abandonado
 
   function stored() {
     try { return ctx.config.get() || {}; } catch (e) { return {}; }
@@ -37,13 +39,14 @@ module.exports = function (ctx) {
       title: notice.title, message: notice.message, level: notice.level, scene: alerts.scene(notice, state),
       source: 'purificador', category: kind === 'air' ? 'air' : 'filter', lane: 'corner', replace: 'purificador-' + kind, ttl: 900
     }));
-    var finished = false;
-    function done(ok, why) { if (finished) return; finished = true; noticeError = ok ? null : why; cb(ok); }
+    var finished = false, started = run;
+    function done(ok, why) { if (finished || started !== run) return; finished = true; noticeError = ok ? null : why; cb(ok); }
     var r = http.request({ host: '127.0.0.1', port: ctx.hubPort || 8099, method: 'POST', path: NOTIFY,
       headers: { 'content-type': 'application/json', 'content-length': body.length } }, function (res) {
       res.resume();
       res.on('end', function () { done(res.statusCode < 300, 'Central: HTTP ' + res.statusCode); });
     });
+    request = r;
     r.on('error', function () { done(false, 'Central nao responde'); });
     r.setTimeout(5000, function () { r.abort(); done(false, 'Central nao responde'); });
     r.end(body);
@@ -53,13 +56,15 @@ module.exports = function (ctx) {
     // dois estados seguidos confirmam um nivel: que estejam separados no tempo
     if (sending || Date.now() - evaluated < (ctx.poll || POLL)) return;
     evaluated = Date.now();
-      var result = alerts.step(state, memory || stored().alerts || {}, Date.now()), queue = result.notices.slice();
+      var mine = run, result = alerts.step(state, memory || stored().alerts || {}, Date.now()), queue = result.notices.slice();
       remember(result.memory);
       sending = true;
       (function next() {
+        if (stopped || mine !== run) return;
         var item = queue.shift();
         if (!item) { sending = false; return; }
         send(item.kind, item.notice, function (ok) {
+          if (stopped || mine !== run) return;
           if (ok) {
             var m = {}, k;
             for (k in memory) m[k] = memory[k];
@@ -70,6 +75,13 @@ module.exports = function (ctx) {
           next();
         });
       })();
+  }
+
+  function abandon() {
+    run++;
+    sending = false;
+    if (request) request.abort();
+    request = null;
   }
 
   function host() {
@@ -129,7 +141,11 @@ module.exports = function (ctx) {
       var h;
       try { h = String(JSON.parse(body).host || '').trim(); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
       if (!privateIp(h)) return json(res, 400, { ok: false, error: 'IP local invalido' });
-      try { var all = stored(); all.host = h; ctx.config.set(all); } catch (e) { return json(res, 500, { ok: false, error: 'nao gravou' }); }
+      var all = stored(), other = !!all.host && all.host !== h;
+      // outro aparelho: a memoria dos avisos do anterior nao serve
+      if (other) delete all.alerts;
+      try { all.host = h; ctx.config.set(all); } catch (e) { return json(res, 500, { ok: false, error: 'nao gravou' }); }
+      if (other) { abandon(); memory = null; noticeError = null; }
       state = null; at = 0; error = null; evaluated = 0;
       subscribe();
       json(res, 200, { ok: true });
@@ -143,6 +159,7 @@ module.exports = function (ctx) {
     },
     stop: function () {
       stopped = true;
+      abandon();
       unsubscribe();
     },
     status: function () { return { state: stopped ? 'stopped' : 'running', configured: !!host(), lastRead: at, error: error, lastNotice: noticeAt, noticeError: noticeError }; },
