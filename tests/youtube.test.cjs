@@ -900,7 +900,20 @@ test('Tizen 9 cobalt_launcher: watch.classify, launchScript yt_up(), and checkSc
  assert.deepEqual(fgRes.stdout.trim().split(/\r?\n/),fgCases.map((c,i)=>i+':'+c[3]));
 });
 
-test('launchScript: a Cobalt in state D after Samsung reports YouTube not running is not waited for; live, mixed and unknown cases keep -t/-k',context=>{
+// spawnSync('sh') without blocking, for cases that run at the same time.
+function runShell(input,env){
+ return new Promise((resolve,reject)=>{
+  const child=cp.spawn('sh',[],{env});
+  let stdout='',stderr='';
+  child.stdout.setEncoding('utf8').on('data',text=>{stdout+=text;});
+  child.stderr.setEncoding('utf8').on('data',text=>{stderr+=text;});
+  child.on('error',reject);
+  child.on('close',status=>resolve({status,stdout,stderr}));
+  child.stdin.end(input);
+ });
+}
+
+test('launchScript: a Cobalt in state D after Samsung reports YouTube not running is not waited for; live, mixed and unknown cases keep -t/-k',async context=>{
  const b64=value=>Buffer.from(value,'utf8').toString('base64');
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'yt-dying-'));
  context.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
@@ -933,7 +946,8 @@ test('launchScript: a Cobalt in state D after Samsung reports YouTube not runnin
   ['page-fresh-unpatched-D',withPage,[['4031','cobalt_launcher','D']],'result: not running',0,old,0],
   ['cold',forced,[],'result: not running',0,['-s'],0]
  ];
- const results=cases.map(([name,script,procs,amd,rc],idx)=>{
+ // Each case has its own /proc, log and shell, so they run side by side.
+ const results=await Promise.all(cases.map(async([name,script,procs,amd,rc],idx)=>{
   const procDir=path.join(tmp,'proc'+idx);fs.mkdirSync(procDir);
   for(const [pid,comm,state] of procs){
    const folder=path.join(procDir,pid);fs.mkdirSync(folder);
@@ -944,7 +958,7 @@ test('launchScript: a Cobalt in state D after Samsung reports YouTube not runnin
   const log=path.join(tmp,'log'+idx);fs.writeFileSync(log,'');
   const src=script.split('/proc/[0-9]*/cmdline').join(posix(procDir)+'/[0-9]*/cmdline').replace(/yt_wait\(\) \{[^\n]+\}/,'yt_wait() { echo wait >> "$FAKE_LOG"; }');
   assert.notEqual(src.indexOf('echo wait'),-1);
-  const result=cp.spawnSync('sh',[],{input:src+'\n',env:Object.assign({},env,{PATH:binDir+path.delimiter+env.PATH,FAKE_LOG:posix(log),FAKE_R:amd,FAKE_RC:String(rc)}),encoding:'utf8'});
+  const result=await runShell(src+'\n',Object.assign({},env,{PATH:binDir+path.delimiter+env.PATH,FAKE_LOG:posix(log),FAKE_R:amd,FAKE_RC:String(rc)}));
   assert.equal(result.status,0,name+': '+result.stderr);
   assert.match(result.stdout,/successfully launched/,name);
   const lines=fs.readFileSync(log,'utf8').split(/\r?\n/).filter(Boolean);
@@ -953,7 +967,7 @@ test('launchScript: a Cobalt in state D after Samsung reports YouTube not runnin
   for(const line of lines){if(line==='wait'){waits++;continue;}if(line.startsWith('-r '))continue;flush();seq.push(line.split(' ')[0]);}
   flush();
   return {name,seq,amdQueries:lines.filter(line=>line.startsWith('-r ')),all:lines};
- });
+ }));
  for(const [index,scenario] of cases.entries()){
   assert.deepEqual(results[index].seq,scenario[5],scenario[0]+': '+JSON.stringify(results[index].all));
   assert.equal(results[index].amdQueries.length,scenario[6],scenario[0]+' asks Samsung at most once, and only for a D process: '+JSON.stringify(results[index].all));
