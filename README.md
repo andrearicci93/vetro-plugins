@@ -26,6 +26,7 @@ dashboard shows under **Vetro Shards → Load plugin catalog**, the source of ev
 | [`notification-center`](plugins/notification-center) | Banners, bars, scenes, tickers and live camera video on the TV, sent by other devices or Shards on your network; News and Desporto draw through it | `exec` | mclaudiopt |
 | [`news-alerts`](plugins/news-alerts) | **News** — weather (Open-Meteo), news (RSS/Google News) and civil-protection (IPMA/ANEPC/Fogos.pt) alerts as banners and scenes through Notification Center, with a **Control center card** | none | mclaudiopt |
 | [`prometheus`](plugins/prometheus) | Prometheus metrics for the TV (CPU, memory, network, Wi-Fi signal, SoC temperature), `node_exporter` names | none | piecifra |
+| [`purificador`](plugins/purificador) | A live, read-only view of a Philips air purifier over the local network, with air quality and filter notices through Notification Center (interface in Portuguese) | none | mclaudiopt |
 | [`shell`](plugins/shell) | A root shell on the TV, laid out like a terminal; one command at a time, `cd` remembered | `exec` | piecifra |
 | [`sonos-controller`](plugins/sonos-controller) | Remote volume and mute keys control a Sonos room through Vetro's MQTT rules; Sonos on your LAN, no cloud | none | genesai |
 | [`ssh-server`](plugins/ssh-server) | A real SSH-2 server in pure JS (no binary): `ssh` as a root line-shell, one-shot commands as root, `scp`/`sftp` as the owner. Needs Node 10+ | `exec` | bertrandom |

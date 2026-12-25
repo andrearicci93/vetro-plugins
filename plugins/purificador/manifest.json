@@ -1,0 +1,13 @@
+{
+  "id": "purificador",
+  "name": "Purificador",
+  "version": "0.7.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "author": "mclaudiopt",
+  "description": "Philips air purifier (CoAP, local, read-only): air quality and filter notices through Notification Center. Interface in Portuguese.",
+  "main": "index.js",
+  "ui": {
+    "label": "Purificador"
+  }
+}

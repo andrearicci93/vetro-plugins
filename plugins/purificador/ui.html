@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Purificador</title>
+<style>
+:root{--bg:#101316;--card:#1a1f24;--line:#2b333b;--text:#eef2f4;--dim:#93a1ad;--accent:#5fd0c5;--warn:#f0b44c}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,Segoe UI,sans-serif}
+main{max-width:980px;margin:0 auto}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:22px 0 8px;color:var(--dim);font-weight:600}
+#status{color:var(--dim);margin:4px 0 14px}#status.bad{color:var(--warn)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.box b{display:block;font-size:26px}.box span{color:var(--dim);font-size:13px}
+.bar{height:5px;background:var(--line);border-radius:3px;margin-top:8px}.bar i{display:block;height:5px;background:var(--accent);border-radius:3px}
+button,input{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 12px}
+button{cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:10px}
+td,th{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:600}code{color:var(--accent)}
+.val{word-break:break-all}.tag{font-size:12px;color:var(--dim)}
+tr.changed td{background:#1f3a38}
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">Purificador</h1>
+<div id="status" role="status">A ligar...</div>
+<div class="row" id="setup">
+  <label for="host">IP do purificador</label>
+  <input id="host" inputmode="decimal" placeholder="192.168.x.x" size="15">
+  <button id="save">Guardar</button>
+</div>
+
+<h2>Agora</h2>
+<div class="grid" id="tiles"></div>
+
+<h2>Todos os c&#243;digos que o aparelho envia</h2>
+<div class="row"><button id="ids">Mostrar identificadores</button></div>
+<div class="wrap"><table><thead><tr><th>C&#243;digo</th><th>O que &#233;</th><th>Valor</th><th>Certeza</th></tr></thead><tbody id="rows"></tbody></table></div>
+</main>
+<script>
+// Certeza: a = confirmado num AC3210/12; b = nome usado por integra\u00e7\u00f5es p\u00fablicas; c = suposi\u00e7\u00e3o; d = desconhecido
+var SURE = { a: 'confirmado', b: 'integra\u00e7\u00f5es p\u00fablicas', c: 'suposi\u00e7\u00e3o', d: 'desconhecido' };
+var MODE = { 0: 'auto+', 17: 'noite', 18: 'turbo', 19: 'm\u00e9dio', 1: 'vel. 1', 2: 'vel. 2', 3: 'vel. 3', 4: 'vel. 4', 5: 'vel. 5' };
+var ONOFF = { 0: 'n\u00e3o', 1: 'sim' };
+var CODES = {
+  D03R81: ['Dados dos hor\u00e1rios (base64)', 'b'],
+  D0313B: ['Constante; h\u00e1 quem diga temporizador', 'd'],
+  D03182: ['Hor\u00e1rio ativo', 'b', ONOFF],
+  D03136: ['Modo de luz (variante)', 'c'],
+  D0312C: ['N\u00edvel de qualidade do ar ou limiar (fontes divergem)', 'c'],
+  D03115: ['Modo autom\u00e1tico', 'c'],
+  D03112: ['Ecr\u00e3', 'a', { 0: 'ligado', 1: 'desligado' }],
+  D03106: ['Bloqueio de crian\u00e7as (variante)', 'c'],
+  D01213: ['Bloqueio de crian\u00e7as (aparelho)', 'c'],
+  D0110F: ['Idioma', 'b'],
+  D0110C: ['Temperatura interna do aparelho (\u00b0C)', 'c'],
+  D0110A: ['Atualiza\u00e7\u00e3o dispon\u00edvel', 'b', ONOFF],
+  D01109: ['Estado da liga\u00e7\u00e3o', 'b'],
+  D01108: ['Estado do aparelho', 'b'],
+  D01107: ['C\u00f3digo de aviso', 'b'],
+  D01102: ['C\u00f3digo de erro do m\u00f3dulo', 'b'],
+  D01S03: ['Nome dado na app', 'a'], D01S04: ['Fam\u00edlia na cloud Air+', 'b'], D01S05: ['Modelo', 'a'],
+  D01S0D: ['C\u00f3digo de produto Philips ou n\u00famero de s\u00e9rie (fontes divergem)', 'c'], D01S12: ['Firmware do aparelho', 'a'], WifiVersion: ['Firmware Wi-Fi', 'a'],
+  ProductId: ['Identificador do produto', 'b'], DeviceId: ['Identificador do aparelho', 'b'],
+  Runtime: ['Tempo desde que arrancou (ms)', 'b'], rssi: ['Sinal Wi-Fi (dBm)', 'b'],
+  free_memory: ['Mem\u00f3ria livre do m\u00f3dulo (bytes)', 'c'], otacheck: ['Verifica\u00e7\u00e3o de atualiza\u00e7\u00f5es', 'c'],
+  wifilog: ['Registo Wi-Fi ligado', 'c'], blelog: ['Registo Bluetooth ligado', 'c'],
+  StatusType: ['Tipo de mensagem', 'c'], ConnectType: ['Liga\u00e7\u00e3o a cloud', 'c'],
+  D03102: ['Ligado', 'a', ONOFF], D03103: ['Bloqueio de crian\u00e7as', 'a', ONOFF],
+  D03105: ['Luz do ecr\u00e3', 'a', { 0: 'desligada', 101: 'autom\u00e1tica', 115: 'baixa', 123: 'brilhante' }], D0310C: ['Modo escolhido', 'a', MODE], D0310D: ['Velocidade atual', 'a'],
+  D03110: ['Temporizador escolhido', 'a'], D03211: ['Minutos que faltam no temporizador', 'a'],
+  D03120: ['\u00cdndice de alerg\u00e9nios (1 a 12)', 'b'], D03221: ['PM2.5 (ug/m3)', 'b'],
+  D03224: ['Temperatura (d\u00e9cimos de grau)', 'c'], D03125: ['Humidade (%)', 'c'],
+  D0312A: ['\u00cdndice mostrado no ecr\u00e3', 'b', { 0: 'alerg\u00e9nios', 1: 'PM2.5' }],
+  D0312B: ['A humidificar (noutros modelos)', 'c'], D0311F: ['Modo noite (d\u00favida)', 'c'],
+  D03130: ['Bip das teclas (0 ou 100)', 'a'], D03134: ['Sensor ativo em repouso', 'b', ONOFF],
+  D03135: ['Modo da luz ambiente', 'c', { 0: 'desligada', 1: 'qualidade do ar', 2: 'luz ambiente' }],
+  D03137: ['Cor da luz ambiente', 'c', { 1: 'quente', 2: 'amanhecer', 3: 'calma', 4: 'respirar' }],
+  D03180: ['Auto+ (IA)', 'b', ONOFF], D03240: ['C\u00f3digo de erro (0 = sem erro)', 'b'],
+  D0310A: ['Fun\u00e7\u00e3o (1 ventilar, 2 purificar, 3 auto, 4 humidificar)', 'b'],
+  D05207: ['Pr\u00e9-filtro: horas do ciclo de limpeza', 'b'], D0520D: ['Pr\u00e9-filtro: horas ate limpar', 'b'],
+  D05408: ['Filtro HEPA: vida total (horas)', 'b'], D0540E: ['Filtro HEPA: horas que faltam', 'b'],
+  D05102: ['Tipo de filtro', 'b']
+};
+var SECRET = { ProductId: 1, DeviceId: 1, D01S0D: 1 };
+var showIds = false, previous = {}, shownAt = 0, changed = {};
+function $(id) { return document.getElementById(id); }
+function el(tag, text, cls) { var e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+
+function tile(label, value, pct) {
+  var b = el('div', undefined, 'box');
+  b.appendChild(el('b', value)); b.appendChild(el('span', label));
+  if (pct !== undefined) { var bar = el('div', undefined, 'bar'), i = el('i'); i.style.width = pct + '%'; bar.appendChild(i); b.appendChild(bar); }
+  $('tiles').appendChild(b);
+}
+
+function paint(d) {
+  var s = d.state, age = d.at ? Math.round((d.now - d.at) / 1000) : 0;
+  $('status').className = d.error || !d.host ? 'bad' : '';
+  $('status').textContent = !d.host ? 'Escreve o IP do purificador.' :
+    d.error ? 'Sem leitura: ' + d.error + (s ? ' (mostro a de h\u00e1 ' + age + ' s)' : '') : 'Lido h\u00e1 ' + age + ' s';
+  if (d.host && document.activeElement !== $('host')) $('host').value = d.host;
+  $('tiles').textContent = ''; $('rows').textContent = '';
+  if (!s) return;
+  $('title').textContent = 'Purificador ' + (s.D01S05 || '') + (s.D01S03 ? ' - ' + s.D01S03 : '');
+  if (d.at !== shownAt) {
+    changed = {};
+    Object.keys(s).forEach(function (k) {
+      var now = JSON.stringify(s[k]);
+      if (shownAt && previous[k] !== now && k !== 'Runtime') changed[k] = true;
+      previous[k] = now;
+    });
+    shownAt = d.at;
+  }
+  function has(k) { return typeof s[k] === 'number'; }
+  if (has('D03102')) tile('Estado', s.D03102 ? (MODE[s.D0310C] || 'ligado') : 'desligado');
+  if (has('D03221')) tile('PM2.5 ug/m3', String(s.D03221));
+  if (has('D03120')) tile('Alerg\u00e9nios', String(s.D03120));
+  if (has('D03224')) tile('Temperatura (a confirmar)', (s.D03224 / 10) + ' C');
+  if (has('D03125')) tile('Humidade (a confirmar)', s.D03125 + ' %');
+  [['Pr\u00e9-filtro, limpar em', 'D0520D', 'D05207'], ['Filtro HEPA', 'D0540E', 'D05408']].forEach(function (f) {
+    if (has(f[1]) && s[f[2]] > 0) tile(f[0] + ': ' + s[f[1]] + ' h', Math.round(s[f[1]] * 100 / s[f[2]]) + ' %', Math.min(100, s[f[1]] * 100 / s[f[2]]));
+  });
+  Object.keys(s).forEach(function (k) {
+    var info = CODES[k] || ['desconhecido', 'd'], v = s[k], text = typeof v === 'string' ? v : JSON.stringify(v);
+    if (info[2] && info[2][v] !== undefined) text = v + ' (' + info[2][v] + ')';
+    if (SECRET[k] && !showIds) text = 'oculto';
+    var tr = el('tr', undefined, changed[k] ? 'changed' : ''), c = el('td'); c.appendChild(el('code', k)); tr.appendChild(c);
+    tr.appendChild(el('td', info[0])); tr.appendChild(el('td', text, 'val')); tr.appendChild(el('td', SURE[info[1]], 'tag'));
+    $('rows').appendChild(tr);
+  });
+}
+
+var timer = null;
+function load() {
+  clearTimeout(timer);
+  fetch('state', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(paint).catch(function () {
+    $('status').className = 'bad'; $('status').textContent = 'Sem liga\u00e7\u00e3o ao servidor da p\u00e1gina.';
+  }).then(function () { clearTimeout(timer); timer = setTimeout(load, 10000); });
+}
+$('save').onclick = function () {
+  fetch('config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ host: $('host').value }) })
+    .then(function (r) { return r.json(); }).then(function (j) {
+      if (j.ok) { previous = {}; shownAt = 0; load(); } else { $('status').className = 'bad'; $('status').textContent = j.error; }
+    });
+};
+$('ids').onclick = function () { showIds = !showIds; this.textContent = showIds ? 'Ocultar identificadores' : 'Mostrar identificadores'; load(); };
+load();
+</script>
+</body>
+</html>

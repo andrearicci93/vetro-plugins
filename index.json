@@ -242,6 +242,17 @@
       "size": 19201
     },
     {
+      "id": "purificador",
+      "name": "Purificador",
+      "version": "0.7.0",
+      "author": "mclaudiopt",
+      "description": "Philips air purifier (CoAP, local, read-only): air quality and filter notices through Notification Center. Interface in Portuguese.",
+      "permissions": [],
+      "url": "dist/purificador-0.7.0.vplugin",
+      "sha256": "bb4df143368acafe4ae0348d833016ca582bae10e1849c773bfb1610e7047284",
+      "size": 35773
+    },
+    {
       "id": "shell",
       "name": "Shell",
       "version": "1.0.0",
