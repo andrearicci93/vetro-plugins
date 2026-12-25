@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark">
+<style>
+body{font:16px system-ui;margin:24px;max-width:560px}
+label{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:12px 0}
+input,select{font:inherit;width:120px;padding:6px;box-sizing:border-box}
+button{font:inherit;padding:8px 14px;margin:4px 8px 4px 0}
+.level{font-size:28px;margin:8px 0}
+#message{min-height:1.5em}
+</style></head><body>
+<h2>Brightness keys</h2>
+<p class="level">Brightness: <span id="level">…</span> / 50</p>
+<button id="minus">− Darker</button><button id="plus">+ Brighter</button>
+<h3>Settings</h3>
+<label>Step per press (1–25) <input id="step" type="number" min="1" max="25"></label>
+<label>Show on the TV <select id="display"><option value="right">Right</option><option value="left">Left</option><option value="top">Top</option><option value="bottom">Bottom</option><option value="off">Off</option></select></label>
+<p id="bar"></p>
+<button id="save">Save settings</button>
+<h3>Channel keys</h3>
+<p id="assigned">…</p>
+<label>CH+ key code <input id="up" type="number" min="1" max="767"></label>
+<label>CH− key code <input id="down" type="number" min="1" max="767"></label>
+<p>88 and 87 are the codes of a Q80A remote. If yours differ, press the keys while the Remapper is listening and enter the codes it shows.</p>
+<button id="assign">Assign keys</button><button id="release">Give keys back</button>
+<p>Assign adds two Remapper shortcuts and turns on interception. The keys then no longer change the channel, in any app. Give the keys back before you switch this Shard off.</p>
+<p id="message" role="status"></p>
+<script>
+function $(id) { return document.getElementById(id); }
+function say(t) { $('message').textContent = t; }
+function call(url, body) {
+    return fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}).then(function (r) {
+        return r.json().then(function (d) { if (!r.ok) throw Error(d.error || 'Failed'); return d; });
+    });
+}
+function load() {
+    return call('state').then(function (d) {
+        $('level').textContent = d.brightness === null ? '?' : d.brightness;
+        ['step', 'up', 'down', 'display'].forEach(function (k) { $(k).value = d.settings[k]; });
+        $('assigned').textContent = d.assigned === null ? 'Could not read the shortcuts.' : d.assigned ? 'CH+ and CH− control the brightness.' : 'The keys are not assigned yet.';
+        if (d.assigned && d.tuner) $('assigned').textContent += ' Vetro TV Tuner no longer gets them.';
+        showBar(d.bar);
+        if (d.error) say(d.error);
+    });
+}
+function showBar(state) {
+    $('bar').textContent = state === 'ready' ? 'The bar is ready. Try Darker or Brighter.' : state === 'starting' ? 'The bar is starting…' : state === 'off' ? 'No bar on the TV.' : 'The bar is not available (' + state.replace(/^failed: /, '') + ').';
+    if (state === 'starting') setTimeout(function () { call('bar').then(function (d) { showBar(d.bar); }).catch(function () {}); }, 1500);
+}
+function step(direction) { call('step', { direction: direction }).then(function (d) { $('level').textContent = d.brightness; say(''); }).catch(function (e) { say(e.message); }); }
+function work(url, body, done) {
+    $('save').disabled = $('assign').disabled = $('release').disabled = true;
+    say('Working…');
+    call(url, body).then(function () { say(done); return load(); }).catch(function (e) { say(e.message); }).then(function () { $('save').disabled = $('assign').disabled = $('release').disabled = false; });
+}
+$('minus').onclick = function () { step(-1); };
+$('plus').onclick = function () { step(1); };
+$('assign').onclick = function () { work('assign', { up: +$('up').value, down: +$('down').value }, 'Done. Press CH+ or CH− on the remote.'); };
+$('save').onclick = function () { work('settings', { step: +$('step').value, display: $('display').value }, 'Saved.'); };
+$('release').onclick = function () { work('release', {}, 'The keys are back to normal.'); };
+load().catch(function (e) { say(e.message); });
+</script></body></html>

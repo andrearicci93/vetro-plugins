@@ -14,6 +14,7 @@ dashboard shows under **Vetro Shards → Load plugin catalog**, the source of ev
 | [`art-mode-tweaks`](plugins/art-mode-tweaks) | Art Mode extras: hide the date or info card on personal photos (patches the Art app, with a backup and Restore), set the slideshow interval, keep the Vetro launcher off Art Mode | `exec` | RobinFrcd |
 | [`art-sql`](plugins/art-sql) | Read-only SQL API (Datasette-style JSON) over the Art app's database, for other apps on your network | `exec` | bertrandom |
 | [`bedtime`](plugins/bedtime) | Turn the TV off at set times or after a sleep timer, or open an app on a schedule | `exec` | piecifra |
+| [`channel-brightness`](plugins/channel-brightness) | CH+ and CH- change the TV's panel brightness instead of the channel, through two Remapper shortcuts, with a bar on the TV | `exec` | Hamburgpriat |
 | [`channels`](plugins/channels) | Browse and switch satellite and IP channels with frequency search and channel management | `exec` | abdoghanem2011 |
 | [`eightbitdo-guide`](plugins/eightbitdo-guide) | Open Vetro with Guide on the Bluetooth 8BitDo Ultimate 2 Wireless; forward other buttons and axes | `exec` | augusto1024 |
 | [`epg-alerts`](plugins/epg-alerts) | TV guide reminders: pick programmes from an XMLTV guide and get a notice through Notification Center before they start | none | mclaudiopt |

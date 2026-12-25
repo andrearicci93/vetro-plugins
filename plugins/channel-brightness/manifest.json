@@ -1,0 +1,25 @@
+{
+  "id": "channel-brightness",
+  "name": "Channel key brightness",
+  "version": "0.2.0",
+  "apiVersion": 1,
+  "permissions": [
+    "exec"
+  ],
+  "author": "Hamburgpriat",
+  "description": "CH+ and CH- on the remote change the TV's panel brightness, shown as a bar. Adds two Remapper shortcuts when you press Assign. No network access.",
+  "main": "index.js",
+  "ui": {
+    "label": "Brightness keys"
+  },
+  "intercepts": [
+    {
+      "appId": "vetro.brightness.up",
+      "label": "Brightness up"
+    },
+    {
+      "appId": "vetro.brightness.down",
+      "label": "Brightness down"
+    }
+  ]
+}
