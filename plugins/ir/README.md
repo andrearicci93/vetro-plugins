@@ -23,7 +23,8 @@ TV or from the smart remote. "Add all saved codes" fills the free cells. Up to 2
 
 A button can **repeat while it is held** (for volume or channels; off by default): it is sent again once the TV has
 answered the send before, not sooner than 450 ms after the press. A tap stays one send. A hold ends after 60 sends, or
-when the page goes to the background or loses focus.
+when the page goes to the background or loses focus. On the phone page such a key keeps its touch, so a thumb that
+drifts while it holds the key does not end the hold; a swipe that starts on such a key does not scroll the page.
 
 ## Macros
 
@@ -181,12 +182,14 @@ Samsung S93 (Tizen 9, firmware T-PTMCDEUC-2220.4), Vetro 0.7.5 and 0.7.6, its So
   Harmony, Xiaomi and irdb, Find, a phone page over HTTPS with a key press, the page in the dashboard;
 - 0.16.0: a macro of two codes with a 0.6 s pause sent and heard back by the TV's receiver; a held key on the phone
   page over HTTPS (4 sends in 3 s: a send takes about half a second), one send for a tap and for a key that does not
-  repeat; the app with all remotes; the backup panel inside the dashboard (export, copy, a file read into the box).
+  repeat; the app with all remotes; the backup panel inside the dashboard (export, copy, a file read into the box);
+- 0.16.1: send and echo, and the phone page served with the new rule for keys that repeat.
 
 It was also run off the TV with a stand-in for Vetro (`tests/shard.test.cjs` in
-[sSpeaker/vetro-ir](https://github.com/sSpeaker/vetro-ir): every route, 104 checks, 125 with downloads) on Node 4.4.7,
+[sSpeaker/vetro-ir](https://github.com/sSpeaker/vetro-ir): every route, 123 checks, 144 with downloads) on Node 4.4.7,
 12.4.0 and 22, and its page was driven in a browser (macros, held keys, export and import, the app with all remotes,
-new addresses). On Node 4.4.7 the downloads ran with the certificate check off, for the test only: that Node's own
+new addresses). The held key was also driven with Chrome's touch emulation at 360x674: a hold with a 25 px drift keeps
+repeating until the finger lifts, a swipe from an ordinary key still scrolls, a tap is one send. On Node 4.4.7 the downloads ran with the certificate check off, for the test only: that Node's own
 2016 CA list does not know GitHub's chain. What a TV with Node 4.4 trusts was not checked.
 
 Samsung Q80A (Tizen 6.0, firmware 2310.0, .NET Core 3.1.3), `irtool.dll` alone, run by hand (the Shard itself, its
