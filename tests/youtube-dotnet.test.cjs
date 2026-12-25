@@ -27,6 +27,11 @@ const shardFactory = require('../plugins/youtube/index.js');
 const builtDll = process.env.YOUTUBE_PROXY_DLL || '';
 const decodeShell = (command) => Buffer.from(command.split(' ')[1], 'base64').toString('utf8');
 
+// The Shard looks for the .NET service on 127.0.0.2. Linux refuses a closed port there at once; macOS does not have that address,
+// so each probe waited 75 s for the system to give up and kept this process alive after the last test. Ask 127.0.0.1 instead.
+const originalGet = http.get;
+http.get = (options, callback) => originalGet.call(http, options.host === '127.0.0.2' ? { ...options, host: '127.0.0.1' } : options, callback);
+
 function freePort() {
     return new Promise((resolve) => {
         const probeServer = net.createServer();
@@ -181,8 +186,10 @@ test('dotnet-proxy: the bundled payload is the .NET 6 assembly with the runtime 
 async function adapterHarness(t, answers) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yt-dotnet-adapter-'));
     t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-    let serving = false;
+    let serving = false, probes = 0, onProbe = null;
     const statusServer = http.createServer((req, res) => {
+        probes++;
+        if (onProbe) onProbe(probes);
         if (!serving || req.url !== '/vetro-youtube-proxy/status') { res.writeHead(404); res.end(); return; }
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify(status));
@@ -207,7 +214,7 @@ async function adapterHarness(t, answers) {
         }
     });
     t.after(() => adapter.close(false));
-    return { adapter, status, scripts, pages, logs, tmp, setServing: (value) => { serving = value; } };
+    return { adapter, status, scripts, pages, logs, tmp, setServing: (value) => { serving = value; }, setOnProbe: (value) => { onProbe = value; } };
 }
 
 const listenAdapter = (adapter) => new Promise((resolve) => adapter.listen((error) => resolve(error || null)));
@@ -257,8 +264,15 @@ test('dotnet-proxy: a TV without the runtime or systemd-run says so; another pro
     const foreign = await adapterHarness(t, {});
     foreign.status.service = 'something-else';
     foreign.setServing(true);
+    // The adapter keeps asking until its 15 s are over. The clock jumps past them at the fourth question instead of waiting.
+    const realNow = Date.now;
+    let skipped = 0, asked = 0;
+    t.after(() => { Date.now = realNow; });
+    Date.now = () => realNow() + skipped;
+    foreign.setOnProbe((count) => { asked = count; if (count === 4) skipped = 16000; });
     const error = await listenAdapter(foreign.adapter);
     assert.match(error.message, /another service answers/);
+    assert.equal(asked, 4, 'asked again until the time was over, and not after it');
 });
 
 // ---- the Shard (index.js) ----
