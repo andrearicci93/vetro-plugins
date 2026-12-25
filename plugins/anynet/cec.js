@@ -4,7 +4,9 @@
 // cecspy prints:  HH:mm:ss.fff TX|RX <tid> [<len>] AA:BB:...   and the Shard adds  HH:mm:ss.fff SEND 0 [<len>] AA:...
 //  TX   bytes written by hdmicec-service to /dev/micom-cec: [frame length][frame]
 //  RX   bytes read by hdmicec-service: 0x80+n + a received frame of n bytes (1-16, so 0x81-0x90), or 0xE0|n + a TX report:
-//       0x99 <opcode> <status> (01 = sent), or 0x9A <opcode> <status> when the frame's destination did not acknowledge it
+//       0x99 <opcode> <n> = sent, or 0x9A <opcode> <n> when the frame's destination did not acknowledge it. n counts the
+//       frames in the micom's send queue, this one included: three frames written in a row report 3, 2 and 1, a
+//       single one reports 1, and every one of them reaches its device (seen on the tested TV, firmware 2220.4)
 //  SEND a frame written by this Shard (same framing as TX)
 
 var LA = ['TV', 'Recorder 1', 'Recorder 2', 'Tuner 1', 'Playback 1', 'Audio system', 'Tuner 2', 'Tuner 3',
@@ -92,7 +94,7 @@ function parseLine(line) {
         e = frame(bytes.slice(1));
         e.dir = kind === 'TX' ? 'out' : 'sent';
     } else if ((bytes[0] & 0xE0) === 0xE0 && (bytes[1] === 0x99 || bytes[1] === 0x9A) && bytes.length >= 4) {
-        var result = bytes[1] === 0x9A ? 'not acknowledged' + (bytes[3] === 1 ? '' : ', status ' + hex2(bytes[3])) : bytes[3] === 1 ? 'acked' : 'status ' + hex2(bytes[3]);
+        var result = (bytes[1] === 0x9A ? 'not acknowledged' : 'acked') + (bytes[3] === 1 ? '' : ', ' + bytes[3] + ' in the send queue');
         e = { dir: 'status', op: bytes[2], name: 'TX report', info: (OPCODES[bytes[2]] || hex2(bytes[2])) + ': ' + result, hex: hexOf(bytes.slice(1)) };
     } else if (bytes[0] >= 0x81 && bytes[0] <= 0x90 && bytes[0] - 0x80 === bytes.length - 1) {
         e = frame(bytes.slice(1));
