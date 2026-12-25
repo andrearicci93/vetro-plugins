@@ -25,6 +25,7 @@ dashboard shows under **Vetro Shards → Load plugin catalog**, the source of ev
 | [`keyboard`](plugins/keyboard) | Text typing for system inputs, live 1080p screen preview, and full TV remote with navigation, volume, channel, playback and color keys | `exec` | abdoghanem2011 |
 | [`notification-center`](plugins/notification-center) | Banners, bars, scenes, tickers and live camera video on the TV, sent by other devices or Shards on your network; News and Desporto draw through it | `exec` | mclaudiopt |
 | [`news-alerts`](plugins/news-alerts) | **News** — weather (Open-Meteo), news (RSS/Google News) and civil-protection (IPMA/ANEPC/Fogos.pt) alerts as banners and scenes through Notification Center, with a **Control center card** | none | mclaudiopt |
+| [`painel`](plugins/painel) | **TV Panel** — a remote-friendly screen for News, Desporto, TV guide reminders and Notification Center: switch them, pick sources, do not disturb, the queue (PT/EN) | none | mclaudiopt |
 | [`prometheus`](plugins/prometheus) | Prometheus metrics for the TV (CPU, memory, network, Wi-Fi signal, SoC temperature), `node_exporter` names | none | piecifra |
 | [`shell`](plugins/shell) | A root shell on the TV, laid out like a terminal; one command at a time, `cd` remembered | `exec` | piecifra |
 | [`sonos-controller`](plugins/sonos-controller) | Remote volume and mute keys control a Sonos room through Vetro's MQTT rules; Sonos on your LAN, no cloud | none | genesai |
