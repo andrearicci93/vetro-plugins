@@ -12,6 +12,11 @@
 //   - WebSocket mode: uses Samsung Remote "Press" and "Release" commands.
 //   - HTTP mode: sends a single input_keyevent down/up pair (letting the TV handle
 //     native key repeat and cursor acceleration) with a 6 s auto-release safety cap.
+//
+// Vetro's own keys (Vetro 0.7.6 and later, ctx.keys): Vol, Mute, 123, Guide, the colour keys and Home
+// go through Vetro's routing over HTTP, never the WebSocket, so Vetro's volume bar, 123 pad, tuner and
+// launcher take them as they take the remote's. Any other key ctx.keys knows takes the same routing on
+// the HTTP path. On an older Vetro nothing changes.
 
 var fs = require('fs');
 var path = require('path');
@@ -154,6 +159,25 @@ module.exports = function (ctx) {
     var activeHoldTimer = null;
     var activeHoldKey = null;
     var activeHoldDownPromise = null;
+
+    // Keys the page sends over HTTP rather than the WebSocket when Vetro can route them: a key sent through
+    // the TV's remote API goes straight to Samsung (its volume bar, its guide) even while Vetro's are on.
+    var VETRO_ROUTED = ['XF86AudioRaiseVolume', 'XF86AudioLowerVolume', 'XF86AudioMute', 'XF86More',
+        'XF86ChannelGuide', 'XF86Red', 'XF86Green', 'XF86Yellow', 'XF86Blue', 'XF86Home'];
+
+    function viaVetro(key) {
+        return !!(ctx.keys && ctx.keys.names && typeof ctx.keys.send === 'function' && ctx.keys.names.indexOf(key) >= 0);
+    }
+
+    function vetroRouted() {
+        return VETRO_ROUTED.filter(viaVetro);
+    }
+
+    // One key down or up: through Vetro when it routes the key, by name otherwise.
+    function holdStep(key, action) {
+        if (viaVetro(key)) return ctx.keys.send(key, action);
+        return ctx.execute('/usr/bin/input_keyevent ' + key + ' ' + action, 2000);
+    }
     var mouseHeldNode = null;
     var mouseHoldTimer = null;
     var mouseHoldStarted = 0;
@@ -410,7 +434,7 @@ module.exports = function (ctx) {
             activeHoldDownPromise = null;
             var sendUp = function () {
                 try {
-                    ctx.execute('/usr/bin/input_keyevent ' + k + ' up', 2000).catch(function () {});
+                    holdStep(k, 'up').catch(function () {});
                 } catch (e) {}
             };
             if (pendingDown && typeof pendingDown.then === 'function') {
@@ -426,7 +450,7 @@ module.exports = function (ctx) {
         activeHoldKey = key;
         var downPromise = null;
         try {
-            downPromise = ctx.execute('/usr/bin/input_keyevent ' + key + ' down', 2000).catch(function () {});
+            downPromise = holdStep(key, 'down').catch(function () {});
         } catch (e) {}
         activeHoldDownPromise = downPromise;
         if (downPromise && typeof downPromise.then === 'function') {
@@ -1925,6 +1949,7 @@ module.exports = function (ctx) {
                     ok: true,
                     paired: !!tok0.token,
                     tvIp: getTvIp(),
+                    vetroKeys: vetroRouted(),
                     stream: getStreamConfig(),
                     capture: getCaptureStatusSnapshot()
                 }));
@@ -2050,6 +2075,17 @@ module.exports = function (ctx) {
                     if (/^[A-Z]$/.test(key)) {
                         key = key.toLowerCase();
                         isShift = true;
+                    }
+
+                    if (!isCtrl && !isShift && viaVetro(key)) {
+                        ctx.keys.send(key, 'press').then(function (r) {
+                            res.writeHead(200, { 'content-type': 'application/json' });
+                            res.end(JSON.stringify({ ok: true, route: r && r.route ? r.route : null }));
+                        }, function (e) {
+                            res.writeHead(200, { 'content-type': 'application/json' });
+                            res.end(JSON.stringify({ ok: false, error: e && e.message ? e.message : 'key not sent' }));
+                        });
+                        return;
                     }
 
                     var cmd;

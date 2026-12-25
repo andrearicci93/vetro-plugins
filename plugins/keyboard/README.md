@@ -19,6 +19,7 @@ Adds a unified **Keyboard** tab to the Vetro dashboard:
   - **D-Pad Mode (`🕹 D-Pad`):** Swipe or tap directional zones directly on the preview to navigate and select items in D-Pad-only apps that ignore mouse input (such as YouTube or Netflix).
 - **Navigation & D-Pad:** Full directional control (`Up`, `Down`, `Left`, `Right`, `OK`), `Home`, `Back`, `Menu`, `Info`, `Exit`.
 - **Volume & Channels:** `Volume +`, `Volume −`, `Mute`, `Channel +`, `Channel −`, `Previous Channel`, `Channel List`, `Guide`.
+- **Vetro's volume bar, 123 pad and tuner (Vetro 0.7.6 and later):** `Volume +`, `Volume −`, `Mute`, `Guide`, the colour keys and `Home` go through Vetro (`ctx.keys`) instead of the TV's WebSocket, so they reach Vetro's volume bar, 123 pad, live TV and launcher the way the remote's keys do, instead of Samsung's volume bar and guide. Any other key on the HTTP path takes the same routing. On an older Vetro the keys go as before.
 - **Smooth Continuous Hold:** Press and hold arrow keys, volume, or channel buttons on your physical keyboard or screen to smoothly and continuously scroll without lag or stutter (native press/release with a 6 s auto-release safety timeout).
 - **System & Display:** `Power`, `TV / Source`, `Quick Menu`, `Search`, `Subtitles`, `MultiView`, `Aspect Ratio`, `Ambient mode`.
 - **Media Playback:** `Play`, `Pause`, `Play/Pause`, `Stop`, `Fast Forward`, `Rewind`, `Next`, `Previous`, `Record`.
@@ -40,6 +41,7 @@ Samsung Smart TVs handle text entry in two different ways depending on the app:
 | Command | Why |
 | --- | --- |
 | `/usr/bin/input_keyevent <keysym> [down\|up]` | Injects remote-control key taps and native press/release holds (with a 6 s auto-release safety cap) |
+| `ctx.keys.send(<keysym>, press\|down\|up)` (Vetro 0.7.6 and later) | Sends the keys Vetro knows through Vetro's own routing (volume bar, 123 pad, tuner, launcher; by name otherwise), with the same 6 s auto-release cap on holds |
 | `sh -c "/usr/bin/input_keyevent Control_L\|Shift_L down; /usr/bin/input_keyevent <keysym>; /usr/bin/input_keyevent Control_L\|Shift_L up"` | Sends modified key combinations (`Ctrl+A`, `Ctrl+Z`, shifted/uppercase keys) |
 | `sh -c '/usr/bin/input_keyevent ...; sleep 0.04; ...'` | Chains mapped ASCII key events (wrapping uppercase and shifted symbols in `Shift_L down/up`) with `sleep 0.04` between characters for local text typing |
 | `dbus-send --system ... /org/enlightenment/wm org.enlightenment.wm.info.{init_device,mousegen,deinit_device}` | Provides native TV scroll wheel events and fast fallback cursor movement, clicks (`usleep 60000` for double-clicks via `sh -c`), and drag/hold (with 8 s idle auto-deinit and 6 s inactivity / 30 s max auto-release timeout) when WebSocket is unavailable |
@@ -104,3 +106,4 @@ For architecture details, wire protocol specs, and porting capture backends to o
 
 - **Model:** Samsung Smart TV UA50AU7000 (Tizen 6.0)
 - **Vetro Version:** Vetro 0.7.0 (Node v12.4.0)
+- **1.2.1 (keys through Vetro):** not tried on a TV; checked with the Shard tests only

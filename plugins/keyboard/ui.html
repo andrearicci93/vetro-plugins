@@ -1216,6 +1216,14 @@ var wsConnecting = false;
 var wsMouseReady = false;
 var activePort = 8002;
 var activeHoldKey = null;
+// Keys Vetro routes (its volume bar, 123 pad, tuner, launcher): sent over HTTP even with the WebSocket up (from api/status).
+var VETRO_KEYS = {};
+// The pending HTTP "down" of a held key: its "up" waits for it, so Vetro never gets the release first.
+var holdDownFetch = null;
+
+function wsKey(key) {
+  return wsConnected && ws && ws.readyState === WebSocket.OPEN && WS_KEY_MAP[key] && !VETRO_KEYS[key];
+}
 var authAttempts = 0;
 var MAX_AUTH_ATTEMPTS = 2;
 var authRetryTimer = null;
@@ -1442,7 +1450,7 @@ function pressDown(key) {
   if (!key || activeHoldKey === key) return;
   activeHoldKey = key;
 
-  if (wsConnected && ws && ws.readyState === WebSocket.OPEN && WS_KEY_MAP[key]) {
+  if (wsKey(key)) {
     try {
       ws.send(JSON.stringify({
         method: "ms.remote.control",
@@ -1451,7 +1459,7 @@ function pressDown(key) {
       return;
     } catch (e) { wsConnected = false; }
   }
-  fetch("key", {
+  holdDownFetch = fetch("key", {
     method: "POST",
     headers: { "Content-Type": "text/plain" },
     body: JSON.stringify({ key: key, action: "down" })
@@ -1463,7 +1471,7 @@ function releaseUp(key) {
   if (!k) return;
   activeHoldKey = null;
 
-  if (wsConnected && ws && ws.readyState === WebSocket.OPEN && WS_KEY_MAP[k]) {
+  if (wsKey(k)) {
     try {
       ws.send(JSON.stringify({
         method: "ms.remote.control",
@@ -1472,16 +1480,21 @@ function releaseUp(key) {
       return;
     } catch (e) { wsConnected = false; }
   }
-  fetch("key", {
-    method: "POST",
-    headers: { "Content-Type": "text/plain" },
-    body: JSON.stringify({ key: k, action: "up" })
-  }).catch(function () {});
+  var sendUp = function () {
+    return fetch("key", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ key: k, action: "up" })
+    }).catch(function () {});
+  };
+  var pending = holdDownFetch;
+  holdDownFetch = null;
+  if (pending) pending.then(sendUp, sendUp); else sendUp();
 }
 
 function sendKey(key, shift, ctrl) {
   if (!key) return Promise.resolve();
-  if (!shift && !ctrl && wsConnected && ws && ws.readyState === WebSocket.OPEN && WS_KEY_MAP[key]) {
+  if (!shift && !ctrl && wsKey(key)) {
     try {
       ws.send(JSON.stringify({
         method: "ms.remote.control",
@@ -1660,6 +1673,9 @@ Promise.all([
 ]).then(function (results) {
   var d = results[0] || {};
   var tokRes = results[1] || {};
+  if (d && Array.isArray(d.vetroKeys)) {
+    d.vetroKeys.forEach(function (k) { if (typeof k === "string") VETRO_KEYS[k] = true; });
+  }
   if (isFallbackHost && d.tvIp) {
     tvIp = d.tvIp;
     updateCertUrl();

@@ -58,7 +58,7 @@ Checked by the host. A Shard cannot opt out of any of these.
 | **Taking over a launcher tile** | A manifest `intercepts` list makes the Vetro launcher call the Shard's `launch(appId)` for those apps' tiles while the Shard is on (Vetro 0.7.0; older versions ignore the key). It is not a permission, the dashboard shows **Intercepts the &lt;app&gt; app** on the Shard's card and in the install question, and Vetro starts the app itself if the Shard is off, declines, fails or takes more than 2 minutes. The launcher never reads anything from the Shard: it only learns which tiles are taken over. Two Shards claiming the same app: neither takes it, and the dashboard shows the conflict. |
 | **A card in the Control center** | A manifest `controlCenter` (`{ "label": "…" }`) makes the Vetro launcher's Control center show one card from the Shard's `card()` and `cardSelect(rowId)` while the Shard is on (Vetro 0.7.0; older versions ignore the key). It is not a permission. Vetro cleans everything the Shard returns (at most 7 rows, `label` 40, `value` 24, `note` 80 characters, no control characters), reads time out at 3 s and presses at 10 s, and errors are the card's own ("Not available"), never counted towards the 3 that switch a Shard off. The launcher never runs Shard code: it asks the Vetro service on the TV, which asks the Shard. The user has to turn the card on in Vetro UI → Launcher → Control center. |
 | **Own saved data** | `ctx.config` reads and writes one file, `config.json`, in the Shard's own folder. Nothing else survives an update; Remove deletes it. |
-| **`ctx.execute` needs `exec`** | Without the permission, `ctx.execute` rejects. This is the only thing the permission gates (see section 4). |
+| **`ctx.execute` and `ctx.keys` need `exec`** | Without the permission, `ctx.execute` and `ctx.keys.send` reject. These are the only things the permission gates (see section 4). |
 | **Pages are sandboxed** | Everything under `/api/` is served with `Content-Security-Policy: sandbox allow-scripts`. The page runs in a frame with scripts but without cookies, storage or the dashboard's origin. It gets a **session token in its URL** that opens that Shard's routes only, expires after 8 hours and ends when the Shard is switched off. |
 
 ## 4. Possible, but not allowed
@@ -111,6 +111,7 @@ module.exports = function (ctx) {
 | `ctx.config.get()` | Reads your `config.json`. Synchronous. Returns `{}` when there is none. |
 | `ctx.config.set(obj)` | Writes it (file mode `600`). Synchronous. |
 | `ctx.execute(cmd, timeoutMs)` | Runs a shell command on the TV **as root**, through the TV agent. Returns a Promise of the result (`r.stdout`, as `tv-uptime` reads it). Needs `exec`. |
+| `ctx.keys.send(name, action)` | Vetro 0.7.6 and later. Sends a remote key the way the remote does: Vol, Mute and 123 to Vetro's volume bar and 123 pad, Guide and the colour keys to its live TV while they are on, any other key with the routing of Vetro's `/control` (the `keyboard` Shard uses it). `action` is `press` (default), `down` or `up`; `ctx.keys.names` lists the names it takes. Returns a Promise of `{route}`. Needs `exec`. An older Vetro has no `ctx.keys`: check it first. |
 
 **What you can export**
 

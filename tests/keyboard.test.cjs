@@ -63,6 +63,7 @@ function createPluginHarness(t, opts) {
                 cfgData = JSON.parse(JSON.stringify(val));
             }
         },
+        keys: opts.keys,
         execute: function (cmd, timeoutMs) {
             execLog.push({ cmd: cmd, timeoutMs: timeoutMs });
             if (typeof opts.onExecute === 'function') {
@@ -1035,3 +1036,157 @@ test('helper DLL SHA-256 is re-verified on every launch and unsafe DLL/screensho
     assert.ok(seenShots.length >= 2);
     assert.ok(seenShots.every(function (s) { return /shot_[0-9a-f]{24}\.jpg$/.test(s); }), 'shot paths must use crypto hex IDs');
 });
+
+// ==================== KEYS THROUGH VETRO (ctx.keys, Vetro 0.7.6+) ====================
+
+function fakeKeys(names, opts) {
+    opts = opts || {};
+    var log = [];
+    return {
+        log: log,
+        keys: {
+            names: names,
+            send: function (name, action) {
+                log.push(name + ' ' + action);
+                if (opts.reject) return Promise.reject(new Error(opts.reject));
+                return new Promise(function (resolve) {
+                    setTimeout(function () { resolve({ route: opts.route || 'dock' }); }, opts.delayMs || 0);
+                });
+            }
+        }
+    };
+}
+
+var VETRO_NAMES = ['XF86AudioRaiseVolume', 'XF86AudioLowerVolume', 'XF86AudioMute', 'XF86More', 'XF86ChannelGuide',
+    'XF86Red', 'XF86Home', 'Up', 'Return'];
+
+test('keys Vetro routes: status lists them, taps and holds go through ctx.keys, other keys by name', async function (t) {
+    var k = fakeKeys(VETRO_NAMES);
+    var h = createPluginHarness(t, { keys: k.keys });
+
+    var st = await invokeRoute(h.plugin, { method: 'GET', sub: 'status' });
+    assert.deepEqual(st.json.vetroKeys, ['XF86AudioRaiseVolume', 'XF86AudioLowerVolume', 'XF86AudioMute', 'XF86More',
+        'XF86ChannelGuide', 'XF86Red', 'XF86Home'], 'only the keys Vetro takes over and knows, not arrows or OK');
+
+    var tap = await invokeRoute(h.plugin, { method: 'POST', sub: 'key', body: { key: 'XF86AudioMute' } });
+    assert.equal(tap.json.ok, true);
+    assert.equal(tap.json.route, 'dock');
+    assert.deepEqual(k.log, ['XF86AudioMute press']);
+
+    var arrow = await invokeRoute(h.plugin, { method: 'POST', sub: 'key', body: { key: 'Up' } });
+    assert.equal(arrow.json.ok, true);
+    assert.deepEqual(k.log, ['XF86AudioMute press', 'Up press'], 'any key ctx.keys knows takes its routing on the HTTP path');
+
+    var letter = await invokeRoute(h.plugin, { method: 'POST', sub: 'key', body: { key: 'a' } });
+    assert.equal(letter.json.ok, true);
+    assert.equal(k.log.length, 2, 'a key ctx.keys does not know is not sent through it');
+    assert.equal(h.execLog[h.execLog.length - 1].cmd, '/usr/bin/input_keyevent a');
+
+    var shifted = await invokeRoute(h.plugin, { method: 'POST', sub: 'key', body: { key: 'Up', shift: true } });
+    assert.equal(shifted.json.ok, true);
+    assert.equal(k.log.length, 2, 'a key with Shift or Ctrl keeps the input_keyevent combination');
+    assert.ok(/Shift_L down; \/usr\/bin\/input_keyevent Up; /.test(h.execLog[h.execLog.length - 1].cmd));
+
+    var before = h.execLog.length;
+    await invokeRoute(h.plugin, { method: 'POST', sub: 'key', body: { key: 'XF86AudioRaiseVolume', action: 'down' } });
+    await invokeRoute(h.plugin, { method: 'POST', sub: 'key', body: { key: 'XF86AudioRaiseVolume', action: 'up' } });
+    await waitUntil(function () { return k.log.length === 4; });
+    assert.deepEqual(k.log.slice(2), ['XF86AudioRaiseVolume down', 'XF86AudioRaiseVolume up'], 'a hold is a down and an up through Vetro');
+    assert.equal(h.execLog.length, before, 'no input_keyevent for a key Vetro holds');
+});
+
+test('a held Vetro key is let go after its down settles, and a refused key reports the error', async function (t) {
+    var k = fakeKeys(VETRO_NAMES, { delayMs: 40 });
+    var h = createPluginHarness(t, { keys: k.keys });
+    await invokeRoute(h.plugin, { method: 'POST', sub: 'key', body: { key: 'XF86AudioLowerVolume', action: 'down' } });
+    await invokeRoute(h.plugin, { method: 'POST', sub: 'key', body: { key: 'XF86AudioLowerVolume', action: 'up' } });
+    assert.deepEqual(k.log, ['XF86AudioLowerVolume down'], 'the up waits for the down');
+    await waitUntil(function () { return k.log.length === 2; });
+    assert.deepEqual(k.log, ['XF86AudioLowerVolume down', 'XF86AudioLowerVolume up']);
+
+    var bad = fakeKeys(VETRO_NAMES, { reject: 'key not sent' });
+    var h2 = createPluginHarness(t, { keys: bad.keys });
+    var r = await invokeRoute(h2.plugin, { method: 'POST', sub: 'key', body: { key: 'XF86ChannelGuide' } });
+    assert.equal(r.json.ok, false);
+    assert.equal(r.json.error, 'key not sent');
+    assert.equal(h2.execLog.length, 0, 'no second copy of the key by name');
+});
+
+test('an older Vetro without ctx.keys: no Vetro keys, Vol goes by name as before', async function (t) {
+    var h = createPluginHarness(t, {});
+    var st = await invokeRoute(h.plugin, { method: 'GET', sub: 'status' });
+    assert.deepEqual(st.json.vetroKeys, []);
+    var r = await invokeRoute(h.plugin, { method: 'POST', sub: 'key', body: { key: 'XF86AudioRaiseVolume' } });
+    assert.equal(r.json.ok, true);
+    assert.equal(h.execLog[h.execLog.length - 1].cmd, '/usr/bin/input_keyevent XF86AudioRaiseVolume');
+    await invokeRoute(h.plugin, { method: 'POST', sub: 'key', body: { key: 'XF86AudioRaiseVolume', action: 'down' } });
+    await invokeRoute(h.plugin, { method: 'POST', sub: 'key', body: { key: 'XF86AudioRaiseVolume', action: 'up' } });
+    await waitUntil(function () { return h.execLog.some(function (e) { return e.cmd === '/usr/bin/input_keyevent XF86AudioRaiseVolume up'; }); });
+    assert.ok(h.execLog.some(function (e) { return e.cmd === '/usr/bin/input_keyevent XF86AudioRaiseVolume down'; }));
+});
+
+// The page's key functions, run on their own: Vetro's keys skip the WebSocket, and a release waits for its press.
+function loadPageKeys() {
+    var vm = require('node:vm');
+    var html = fs.readFileSync(path.join(__dirname, '..', 'plugins', 'keyboard', 'ui.html'), 'utf8').replace(/\r\n/g, '\n');
+    function between(from, to) {
+        var a = html.indexOf(from), b = html.indexOf(to, a);
+        assert.ok(a >= 0 && b > a, 'ui.html still has ' + from);
+        return html.slice(a, b);
+    }
+    var code = between('var VETRO_KEYS = {};', '\n}\n') + '\n}\n' +
+        between('var WS_KEY_MAP = {', 'function initWS() {');
+    var sent = [], fetches = [];
+    var sandbox = {
+        WebSocket: { OPEN: 1 },
+        ws: { readyState: 1, send: function (m) { sent.push(JSON.parse(m).params); } },
+        wsConnected: true,
+        activeHoldKey: null,
+        setStatus: function () {},
+        Promise: Promise,
+        JSON: JSON,
+        fetch: function (url, o) {
+            var body = JSON.parse(o.body), done;
+            var p = new Promise(function (resolve) { done = resolve; });
+            fetches.push({ body: body, done: function () { done({ json: function () { return { ok: true }; } }); } });
+            return p;
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(code, sandbox);
+    return { box: sandbox, sent: sent, fetches: fetches };
+}
+
+test('page: Vetro keys go over HTTP with the WebSocket up, other keys over the WebSocket, an up after its down', async function () {
+    var pg = loadPageKeys();
+    pg.box.VETRO_KEYS.XF86AudioRaiseVolume = true;
+    pg.box.VETRO_KEYS.XF86AudioMute = true;
+
+    pg.box.sendKey('Up');
+    assert.equal(pg.sent.length, 1, 'a key Vetro does not take keeps the WebSocket');
+    assert.equal(pg.sent[0].DataOfCmd, 'KEY_UP');
+
+    pg.box.sendKey('XF86AudioMute');
+    assert.equal(pg.sent.length, 1, 'Mute does not go to Samsung over the WebSocket');
+    assert.deepEqual(pg.fetches[0].body, { key: 'XF86AudioMute' });
+    pg.fetches[0].done();
+
+    pg.box.pressDown('XF86AudioRaiseVolume');
+    pg.box.releaseUp('XF86AudioRaiseVolume');
+    assert.equal(pg.sent.length, 1, 'a held Vol does not go over the WebSocket');
+    assert.deepEqual(pg.fetches[1].body, { key: 'XF86AudioRaiseVolume', action: 'down' });
+    assert.equal(pg.fetches.length, 2, 'the up waits until the down was answered');
+    pg.fetches[1].done();
+    await new Promise(function (r) { setTimeout(r, 10); });
+    assert.equal(pg.fetches.length, 3);
+    assert.deepEqual(pg.fetches[2].body, { key: 'XF86AudioRaiseVolume', action: 'up' });
+
+    pg.box.wsConnected = false;
+    pg.box.pressDown('Up');
+    pg.box.releaseUp('Up');
+    assert.equal(pg.fetches.length, 4, 'over HTTP every held key waits for its down');
+    pg.fetches[3].done();
+    await new Promise(function (r) { setTimeout(r, 10); });
+    assert.deepEqual(pg.fetches[4].body, { key: 'Up', action: 'up' });
+});
+

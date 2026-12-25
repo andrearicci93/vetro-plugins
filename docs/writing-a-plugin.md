@@ -59,7 +59,7 @@ a Shard run, then change it.
 | `version` | yes | `1.2.3`. The dashboard offers an update when the catalog has a higher one. |
 | `description` | yes | Up to 160 characters, one line. Say what it does **and which hosts it talks to**. |
 | `author` | yes | Your GitHub login, up to 60 characters. It must be an account that can answer questions about the Shard. |
-| `permissions` | no | `[]` or `["exec"]`. Ask for `exec` only if you call `ctx.execute`. |
+| `permissions` | no | `[]` or `["exec"]`. Ask for `exec` only if you call `ctx.execute` or `ctx.keys`. |
 | `main` | no | The entry file. Default `index.js`. |
 | `ui` | no | `{ "label": "…" }`, 1-24 characters. Adds a tab to the dashboard while the Shard runs. The Shard must answer the `ui` route. |
 | `controlCenter` | no | `{ "label": "…" }`, 1-24 plain characters. Adds one card to the Control center of the Vetro launcher while the Shard runs, from your `card()` and `cardSelect(rowId)`. Both methods are required with it. Needs Vetro 0.7.0; older versions ignore the key. See [Adding a card to the Control center](#adding-a-card-to-the-control-center). |
@@ -88,7 +88,7 @@ module.exports = function (ctx) {
 };
 ```
 
-All five are optional (`launch` only matters with `intercepts`). `ctx` gives you `ctx.id`, `ctx.dir`, `ctx.config` and `ctx.execute`, and nothing else. The
+All five are optional (`launch` only matters with `intercepts`). `ctx` gives you `ctx.id`, `ctx.dir`, `ctx.config`, `ctx.execute` and, since Vetro 0.7.6, `ctx.keys`, and nothing else. The
 [reference](what-a-plugin-can-do.md#6-what-the-api-gives-a-shard) lists what each one does.
 
 ### The life of a Shard
