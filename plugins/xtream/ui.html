@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Xtream</title>
+<style>
+body { background:#10151d; color:#f1f5fa; font:19px system-ui,sans-serif; margin:0; }
+header,main { max-width:1100px; margin:auto; padding:1rem 1.5rem; }
+h1 { margin:.25rem 0 1rem; font-size:2rem; }
+input,select,button { font:inherit; color:inherit; background:#202b39; border:1px solid #56687c; border-radius:.35rem; padding:.65rem .8rem; }
+button:focus,input:focus,select:focus { outline:3px solid #7bcfff; outline-offset:3px; }
+label { display:inline-block; margin:.25rem 1rem .45rem 0; }
+video { width:100%; max-height:70vh; background:#05070a; display:none; }
+#now { min-height:1.4rem; }
+#list { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:.65rem; }
+#list button { min-height:3.4rem; text-align:left; display:flex; align-items:center; gap:.6rem; }
+#list img { width:2rem; height:2rem; object-fit:contain; }
+#more { margin-top:1rem; }
+#bridge { margin:0 0 1rem; }
+#bridge input[type=number] { width:7rem; }
+#warn { color:#ffd27b; }
+</style>
+</head>
+<body>
+<header>
+<h1>Xtream</h1>
+<label>Canal <input type="search" id="search" placeholder="Nome ou número"></label>
+<label>Categoria <select id="genre"><option value="">Todas</option></select></label>
+</header>
+<main>
+<details id="bridge">
+<summary>Ponte (endereço na rede local)</summary>
+<p id="warn" role="alert" hidden>Ponte não configurada. Informe o endereço e a porta abaixo.</p>
+<label>Endereço <input type="text" id="host" placeholder="IPv4 ou nome do host" autocomplete="off"></label>
+<label>Porta <input type="number" id="port" min="1" max="65535" placeholder="1-65535"></label>
+<button type="button" id="save">Salvar</button>
+</details>
+<p id="now" role="status">Carregando canais…</p>
+<p><button type="button" id="open">Abrir catálogo na TV</button> <button type="button" id="close">Fechar player na TV</button></p>
+<div id="list"></div>
+<button type="button" id="more" hidden>Mais canais</button>
+</main>
+<script>
+(function () {
+    var search = document.getElementById('search');
+    var genre = document.getElementById('genre');
+    var list = document.getElementById('list');
+    var more = document.getElementById('more');
+    var now = document.getElementById('now');
+    var bridge = document.getElementById('bridge');
+    var warn = document.getElementById('warn');
+    var host = document.getElementById('host');
+    var port = document.getElementById('port');
+    var rows = [];
+    var limit = 60;
+    function launch(route, label) {
+        now.textContent = 'Abrindo na TV…';
+        fetch(route, {method:'POST'}).then(function (response) {
+            return response.json();
+        }).then(function (reply) {
+            now.textContent = reply.ok ? label : reply.error;
+        }).catch(function () { now.textContent = 'A TV não respondeu.'; });
+    }
+    document.getElementById('close').onclick = function () {
+        launch('close', 'Comando de fechamento enviado.');
+    };
+    document.getElementById('open').onclick = function () {
+        launch('open', 'Catálogo enviado à TV.');
+    };
+    function render() {
+        var term = search.value.trim().toLowerCase();
+        var matches = rows.filter(function (row) {
+            return (!genre.value || row.genre === genre.value)
+                && (!term || (row.number + ' ' + row.name).toLowerCase().indexOf(term) >= 0);
+        });
+        list.textContent = '';
+        matches.slice(0, limit).forEach(function (row) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            if (row.logo) {
+                var logo = document.createElement('img');
+                logo.alt = '';
+                logo.loading = 'lazy';
+                logo.src = '.' + row.logo;
+                logo.onerror = function () { logo.remove(); };
+                button.appendChild(logo);
+            }
+            button.appendChild(document.createTextNode(row.number + ' · ' + row.name));
+            button.onclick = function () { launch('play/' + row.id, row.name + ' enviado à TV.'); };
+            list.appendChild(button);
+        });
+        more.hidden = matches.length <= limit;
+        now.textContent = matches.length + ' canais';
+    }
+    search.oninput = genre.onchange = function () { limit = 60; render(); };
+    more.onclick = function () { limit += 60; render(); };
+    function loadCatalog() {
+        now.textContent = 'Carregando canais…';
+        fetch('catalog.json').then(function (response) {
+            if (!response.ok) throw new Error('catálogo indisponível');
+            return response.json();
+        }).then(function (catalog) {
+            rows = catalog;
+            var genres = {};
+            rows.forEach(function (row, index) {
+                row.number = 3000 + index;
+                if (row.genre) genres[row.genre] = true;
+            });
+            genre.textContent = '';
+            var all = document.createElement('option');
+            all.value = '';
+            all.textContent = 'Todas';
+            genre.appendChild(all);
+            Object.keys(genres).sort().forEach(function (name) {
+                var option = document.createElement('option');
+                option.value = option.textContent = name;
+                genre.appendChild(option);
+            });
+            render();
+        }).catch(function () { now.textContent = 'Catálogo indisponível. Verifique a ponte e recarregue a página.'; });
+    }
+    function showConfig(config) {
+        warn.hidden = !!config.configured;
+        if (config.configured) {
+            host.value = config.host;
+            port.value = config.port;
+        } else {
+            bridge.open = true;
+            now.textContent = 'Ponte não configurada.';
+        }
+    }
+    document.getElementById('save').onclick = function () {
+        fetch('config', {method:'POST', headers:{'Content-Type':'text/plain'},
+            body: JSON.stringify({bridgeHost: host.value.trim(), bridgePort: port.value.trim()})
+        }).then(function (response) {
+            return response.json();
+        }).then(function (reply) {
+            if (!reply.ok) { now.textContent = reply.error; return; }
+            showConfig(reply);
+            loadCatalog();
+        }).catch(function () { now.textContent = 'A TV não respondeu.'; });
+    };
+    fetch('config').then(function (response) {
+        return response.json();
+    }).then(function (config) {
+        showConfig(config);
+        if (config.configured) loadCatalog();
+    }).catch(function () { now.textContent = 'A TV não respondeu.'; });
+}());
+</script>
+</body>
+</html>
