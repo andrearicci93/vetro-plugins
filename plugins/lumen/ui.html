@@ -77,7 +77,7 @@ h3{font-size:14.5px;margin:18px 0 8px;font-weight:650}
 .app img{width:56px;height:56px;border-radius:12px;object-fit:cover;background:var(--raised)}
 .app.off{opacity:.38}
 .app.lock{cursor:default}
-.app.off:after{content:"nascosta";position:absolute;top:6px;right:6px;font-size:10px;background:var(--raised);border-radius:5px;padding:1px 5px}
+.app.off:after{content:"hidden";position:absolute;top:6px;right:6px;font-size:10px;background:var(--raised);border-radius:5px;padding:1px 5px}
 .app span{max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* wallpaper */
@@ -145,6 +145,10 @@ summary{cursor:pointer;color:var(--muted)}
 .tvtop .wxp:empty{display:none}
 .tvtop .vals:empty{display:none}
 [hidden]{display:none!important}
+.radioLogo {margin:10px 0 18px}
+.radioLogo img {border-radius:11px;background:#242421}
+#presets input {display:block;width:100%;margin-bottom:6px}
+#presets input:invalid {outline:2px solid #d46556}
 </style>
 </head>
 <body>
@@ -191,6 +195,26 @@ summary{cursor:pointer;color:var(--muted)}
 </section>
 
 <section>
+  <h2>Internet radio</h2>
+  <label class="tg"><input type="checkbox" id="radioOn"><span class="sw"></span><span><b>Show radio row</b></span></label>
+  <h3>Power on</h3><p class="sub" id="wakeNote"></p>
+  <label class="tg"><input type="checkbox" id="startHome"><span class="sw"></span><span>Open Lumen on power on or wake (experimental)</span></label>
+  <label class="tg"><input type="checkbox" id="startRadio"><span class="sw"></span><span>Play radio when Lumen opens on power on or wake</span></label>
+  <label class="row">Startup station <select id="startSlot" style="width:auto"><option value="0">Last station played</option></select></label>
+  <label class="row">Radio delay (seconds) <input id="startDelay" type="number" min="0" max="30" step="1" style="width:90px"></label>
+  <p class="sub">Enable both switches and the radio row for autoplay. Stopping manually keeps the last station. Wake detection depends on TV firmware and may also trigger on service reconnect.</p>
+  <button type="button" id="simulatePower" hidden>Simulate power on</button>
+  <h3>Playback</h3>
+  <label class="row" for="radioBuffer"><b>Buffer target (seconds)</b>
+    <input id="radioBuffer" type="number" min="0" max="60" step="1" value="10" style="width:90px">
+  </label>
+  <p class="sub">0–60 seconds. Default 10. Set 0 for immediate playback. If buffering stalls, playback may start with less data.</p>
+  <label class="tg"><input type="checkbox" id="strictBuffer"><span class="sw"></span><span><b>Require the full buffer</b><small>Cancel after the target time plus 10 seconds if the player reports too little data.</small></span></label>
+  <p class="sub">Use public stream URLs without credentials, preferably HTTPS. Press OK to play or stop.</p>
+  <p class="sub">Upload a PNG, JPEG or WebP up to 5 MB per slot. Logos stay on this device.</p>
+  <div id="presets"></div>
+</section>
+<section>
   <h2>What to show</h2>
   <div class="row" style="margin-bottom:10px"><span>Style</span><select id="style" style="width:auto"><option value="glass">Glass: large clock and weather, frosted tiles</option><option value="minimal">Minimal: small clock, one row of tiles along the bottom</option></select></div>
   <p class="sub">The rows under the clock, from top to bottom (in Minimal the inputs join the end of the app row).</p>
@@ -211,6 +235,11 @@ summary{cursor:pointer;color:var(--muted)}
 </section>
 
 <section>
+  <h2>Live TV</h2>
+  <label class="tg"><input type="checkbox" id="consentKeys"><span class="sw"></span><span><b>Consent banners get the remote</b><small>With Vetro TV Tuner on, a channel's HbbTV consent banner cannot be answered: the tuner holds the remote. With this on, the tuner steps aside while a banner asks and comes back once it is answered.</small></span></label>
+</section>
+
+<section>
   <h2>Apps in the row</h2>
   <p class="sub" id="appsSub">Click an app to hide it, or to show it again.</p>
   <div class="apps" id="apps"></div>
@@ -221,13 +250,20 @@ summary{cursor:pointer;color:var(--muted)}
   <p class="sub">A picture for each time of day, changing by itself.</p>
   <div class="sets" id="sets"></div>
   <div class="slots" id="slots"></div>
-  <h3>Darkening</h3>
+  <h3>Wallpaper darkening</h3>
   <div class="darkpv" id="darkPv"><div class="sh" id="darkSh"></div><div class="t">21:30</div><div class="r"><i></i><i></i><i></i><i></i></div></div>
   <div class="row"><input type="range" id="dark" min="0" max="100" step="5"><b id="darkV" style="min-width:48px;text-align:right"></b></div>
   <h3>More</h3>
   <label class="tg"><input type="checkbox" id="fade"><span class="sw"></span><span><b>Crossfade</b><small>A slow fade from one picture to the next.</small></span></label>
   <label class="tg"><input type="checkbox" id="drift"><span class="sw"></span><span><b>Slow drift</b><small>Moves the picture by a few pixels over time, against image retention.</small></span></label>
-  <div class="row" style="margin-top:6px"><span>With the remote untouched, show only the clock after</span><select id="idle" style="width:auto"><option value="0">never</option><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="30">30 minutes</option></select></div>
+  <div class="row" style="margin-top:6px"><span>Idle view after</span><select id="idle" style="width:auto"><option value="0">never</option><option value="0.5">30 seconds</option><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="30">30 minutes</option></select></div>
+  <label class="tg"><input type="checkbox" id="idleCustom"><span class="sw"></span><span>Customize the idle info row</span></label>
+  <div id="idleOptions">
+  <label class="row">Idle info position <select id="idlePos" style="width:auto"><option value="top">Top</option><option value="bottom">Bottom</option></select></label>
+  <label class="row">Idle text brightness <input id="idleLight" type="range" min="0" max="100" step="5"><output id="lightValue"></output></label>
+  <p class="sub">0% black · 50% gray · 100% white. Wallpaper and logos keep their colors.</p>
+  <div id="inkPreview" style="background:linear-gradient(105deg,#333 0%,#555 49%,#ccc 51%,#eee 100%);padding:12px;border-radius:10px;font-size:22px;text-align:center">20:06　 Radio　 14°　 Solar 2.1 kW</div>
+  </div>
 </section>
 
 <section>
@@ -295,7 +331,8 @@ var saveT = null;
 function body() {
   return {
     weather: C.weather, info: C.info.filter(function (l) { return l.entity; }), cards: C.cards.filter(function (c) { return c.entity; }),
-    rows: C.rows, labels: C.labels, style: C.style, liveTile: C.liveTile, audioTile: C.audioTile, inputs: C.inputs, hidden: C.hidden, selfAppId: C.selfAppId,
+    startup: C.startup, idleCustom: C.idleCustom, idlePosition: C.idlePosition, idleBrightness: C.idleBrightness,
+    radio: C.radio, rows: C.rows, labels: C.labels, style: C.style, liveTile: C.liveTile, audioTile: C.audioTile, consentKeys: C.consentKeys, inputs: C.inputs, hidden: C.hidden, selfAppId: C.selfAppId,
     wallpaper: { set: C.wallpaper.set, drift: C.wallpaper.drift, crossfade: C.wallpaper.crossfade }, darkening: C.darkening, idleMinutes: C.idleMinutes
   };
 }
@@ -451,11 +488,11 @@ $('lines').addEventListener('input', function (e) {
 // ---------- rows and cards ----------
 function renderRows() {
   $('style').value = C.style || 'glass';
-  $('rApps').checked = C.rows.apps; $('labels').checked = C.labels; $('liveTile').checked = C.liveTile !== false; $('audioTile').checked = C.audioTile !== false; $('rInputs').checked = C.rows.inputs;
+  $('rApps').checked = C.rows.apps; $('labels').checked = C.labels; $('liveTile').checked = C.liveTile !== false; $('audioTile').checked = C.audioTile !== false; $('consentKeys').checked = C.consentKeys !== false; $('rInputs').checked = C.rows.inputs;
   $('connOnly').checked = C.inputs.connectedOnly; $('showTv').checked = !C.inputs.hideTv; $('rHa').checked = C.rows.ha;
   $('cardsBox').hidden = !C.rows.ha;
 }
-[['rApps', function (v) { C.rows.apps = v; }], ['labels', function (v) { C.labels = v; }], ['liveTile', function (v) { C.liveTile = v; }], ['audioTile', function (v) { C.audioTile = v; }], ['rInputs', function (v) { C.rows.inputs = v; }],
+[['rApps', function (v) { C.rows.apps = v; }], ['labels', function (v) { C.labels = v; }], ['liveTile', function (v) { C.liveTile = v; }], ['audioTile', function (v) { C.audioTile = v; }], ['consentKeys', function (v) { C.consentKeys = v; }], ['rInputs', function (v) { C.rows.inputs = v; }],
  ['connOnly', function (v) { C.inputs.connectedOnly = v; }], ['showTv', function (v) { C.inputs.hideTv = !v; }], ['rHa', function (v) { C.rows.ha = v; }],
  ['fade', function (v) { C.wallpaper.crossfade = v; }], ['drift', function (v) { C.wallpaper.drift = v; }]].forEach(function (x) {
   $(x[0]).onchange = function () { x[1](this.checked); renderRows(); save(); };
@@ -588,9 +625,157 @@ function openIcons(cb) {
 }
 $('mIcons').addEventListener('click', function (e) { var b = e.target.closest('[data-n]'); if (b) choose(b.dataset.n); });
 
+function logoControls(box, slot, version, urlField) {
+  var row = document.createElement('div');
+  row.className = 'row radioLogo';
+  row.innerHTML = '<img hidden width="56" height="56" alt="Logo">' +
+    '<input hidden type="file" accept="image/png,image/jpeg,image/webp">' +
+    '<button type="button">Upload logo</button><button type="button" hidden>Remove logo</button>' +
+    '<small role="status"></small>';
+  box.appendChild(row);
+  var image = row.querySelector('img'), picker = row.querySelector('input'), buttons = row.querySelectorAll('button');
+  var upload = buttons[0], remove = buttons[1], status = row.querySelector('small');
+  function busy(on) { upload.disabled = remove.disabled = on; }
+  function show(v) {
+    image.hidden = remove.hidden = !v;
+    urlField.disabled = !!v;
+    if (v) image.src = 'radiologo?slot=' + slot + '&v=' + v;
+    else image.removeAttribute('src');
+    status.textContent = v ? 'Stored locally, overrides the logo URL' : '';
+    busy(false);
+  }
+  function fail(e) { busy(false); status.textContent = e.message || 'Save failed'; toast(status.textContent, true); }
+  function sendLogo(data) {
+    busy(true);
+    status.textContent = 'Saving …';
+    call('radiologo', {slot:slot, data:data}).then(function (d) {
+      show(d.version);
+      toast(data ? 'Logo saved' : 'Local logo removed');
+    }, fail);
+  }
+  upload.onclick = function () { picker.click(); };
+  remove.onclick = function () { sendLogo(''); };
+  picker.onchange = function () {
+    var file = picker.files[0];
+    picker.value = '';
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp)$/i.test(file.type) || file.size > 5242880) return fail(new Error('Choose a PNG, JPEG or WebP up to 5 MB'));
+    busy(true);
+    var img = new Image(), src = URL.createObjectURL(file);
+    img.onerror = function () { URL.revokeObjectURL(src); fail(new Error('Cannot read image')); };
+    img.onload = function () {
+      URL.revokeObjectURL(src);
+      try {
+        var canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 192;
+        var scale = 192 / Math.max(img.naturalWidth, img.naturalHeight);
+        var w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+        canvas.getContext('2d').drawImage(img, (192-w)/2, (192-h)/2, w, h);
+        sendLogo(canvas.toDataURL('image/png'));
+      } catch (e) { fail(e); }
+    };
+    img.src = src;
+  };
+  show(version);
+}
+
+function renderRadio(versions) {
+  $('startHome').checked = C.startup.open;
+  $('startRadio').checked = C.startup.radio;
+  for (var slot = 1; slot <= 6; slot++) $('startSlot').add(new Option('Station ' + slot, String(slot)));
+  $('startSlot').value = String(C.startup.station);
+  $('startDelay').value = C.startup.delay;
+  $('startHome').onchange = function () { C.startup.open = this.checked; save(); };
+  $('startRadio').onchange = function () { C.startup.radio = this.checked; save(); };
+  $('startSlot').onchange = function () { C.startup.station = +this.value; save(); };
+  $('startDelay').oninput = function () {
+    if (this.value && this.validity.valid) { C.startup.delay = +this.value; save(); }
+  };
+  $('startDelay').onchange = function () { this.value = C.startup.delay; };
+  $('idleCustom').checked = C.idleCustom;
+  $('idleOptions').hidden = !C.idleCustom;
+  $('idleCustom').onchange = function () {
+    C.idleCustom = this.checked;
+    $('idleOptions').hidden = !this.checked;
+    save();
+  };
+  $('idlePos').value = C.idlePosition;
+  $('idlePos').onchange = function () { C.idlePosition = this.value; save(); };
+  $('idleLight').value = C.idleBrightness;
+  function previewInk() {
+    var g = Math.round(255 * C.idleBrightness / 100);
+    $('inkPreview').style.color = 'rgb(' + g + ',' + g + ',' + g + ')';
+    $('lightValue').textContent = C.idleBrightness + ' %';
+  }
+  previewInk();
+  $('idleLight').oninput = function () {
+    C.idleBrightness = +this.value;
+    previewInk(); save();
+  };
+  $('simulatePower').onclick = function () {
+    if (!C.startup.open) return toast('Enable automatic opening first');
+    clearTimeout(saveT);
+    call('config', body()).then(function () {
+      location.href = location.protocol + '//' + location.hostname + ':18131/?power=on';
+    }, function (e) { toast(e.message, true); });
+  };
+  $('strictBuffer').checked = !!C.radio.strictBuffer;
+  $('strictBuffer').onchange = function () { C.radio.strictBuffer = this.checked; save(); };
+  var buffer = $('radioBuffer');
+  buffer.value = C.radio.bufferSeconds;
+  buffer.oninput = function () {
+    if (this.value !== '' && this.validity.valid) {
+      C.radio.bufferSeconds = Number(this.value);
+      save();
+    }
+  };
+  buffer.onchange = function () {
+    if (this.value === '' || !this.validity.valid) {
+      this.value = C.radio.bufferSeconds;
+      toast('Enter whole seconds from 0 to 60', true);
+    } else this.oninput();
+  };
+  $('radioOn').checked = C.radio.enabled;
+  $('radioOn').onchange = function () { C.radio.enabled = this.checked; save(); };
+  for (var i = 0; i < 6; i++) preset(i);
+  function preset(i) {
+    var station = C.radio.stations[i] || { name: '', url: '', logo: '' };
+    C.radio.stations[i] = station;
+    var box = document.createElement('div');
+    box.className = 'nested';
+    box.innerHTML = '<h3>Station ' + (i + 1) + '</h3>';
+    function field(key, label) {
+      var input = document.createElement('input');
+      input.type = 'text';
+      input.placeholder = label;
+      input.setAttribute('aria-label', label + ' ' + (i + 1));
+      input.maxLength = key === 'name' ? 48 : 2048;
+      input.value = station[key];
+      input.oninput = function () {
+        var v = input.value.trim();
+        if (key !== 'name' && v && !/^https?:\/\/[a-z0-9._-]+(?::\d+)?(?:[/?][^\s\\]*)?$/i.test(v)) {
+          input.setCustomValidity('Enter a complete HTTP or HTTPS URL');
+          return;
+        }
+        input.setCustomValidity('');
+        station[key] = v;
+        save();
+      };
+      input.onblur = function () { if (!input.validity.valid) toast('Invalid URL was not saved', true); };
+      box.appendChild(input);
+      return input;
+    }
+    field('name', 'Station name'); field('url', 'Stream URL');
+    logoControls(box, i + 1, versions[i], field('logo', 'Logo URL (optional)'));
+    $('presets').appendChild(box);
+  }
+}
+
 // ---------- start ----------
 call('config').then(function (d) {
-  C = d.config; walls = d.status.walls || {}; own = d.status.own || [];
+  $('wakeNote').textContent = d.status.preview ? '' : 'TV startup · ' + d.status.wake;
+  $('simulatePower').hidden = !d.status.preview;
+  C = d.config; renderRadio(d.status.radioLogos || []); walls = d.status.walls || {}; own = d.status.own || [];
   chip('chipTv', d.status.listening ? 'ok' : 'err', d.status.listening ? 'Home running on the TV' : 'Home stopped' + (d.status.error ? ': ' + d.status.error : ''));
   $('selfApp').value = C.selfAppId || '';
   $('tech').textContent = 'Port ' + C.port + ' · Vetro at 127.0.0.1:' + C.vetroPort;

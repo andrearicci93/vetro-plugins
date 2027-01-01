@@ -19,6 +19,7 @@ var fs = require('fs');
 var path = require('path');
 var crypto = require('crypto');
 var os = require('os');
+var net = require('net');
 
 var SHARE = process.env.LUMEN_SHARE || '/opt/usr/home/owner/share';
 var DATA = path.join(SHARE, 'lumen');
@@ -75,14 +76,19 @@ var DEFAULTS = {
     liveTile: true,
     // an Audio tile in the app row: TV speakers, a soundbar on HDMI (ARC), both, optical, paired Bluetooth
     audioTile: true,
+    radio: { enabled: false, bufferSeconds: 10, strictBuffer: false, stations: [] },
     // the numbers this TV uses for "TV + soundbar" and "TV + optical" (two per firmware family), learnt when seen
     audio: { tvArc: 8, tvOptical: 9 },
+    // with Vetro TV Tuner on, a broadcaster's consent banner gets the remote until it is answered
+    consentKeys: true,
     hidden: [],
     // the Home row as arranged on the TV: its order, and apps added to it from All apps
     order: [],
     added: [],
     wallpaper: { set: 'landscape', drift: true, crossfade: true },
     darkening: 100,
+    idleCustom: false, idlePosition: 'top', idleBrightness: 80,
+    startup: { open: false, radio: false, station: 0, delay: 0 },
     idleMinutes: 5
 };
 
@@ -117,6 +123,16 @@ function removableIn(inv, appId, selfAppId) {
     var bad = function (x) { return x.protected === true || /^vetrotvapp(\.|$)/.test(x.appId || '') || /^com\.samsung\.tv\.coba\.adagent/.test(x.appId || '') || x.appId === selfAppId; };
     return !inv.filter(function (x) { return x && x.packageId === a.packageId; }).some(bad);
 }
+
+// The apps in Vetro's answer to /apps, or null when they are not what the TV has now. When Vetro cannot read the package
+// registry (its root agent is still starting, or busy) it still answers 200, with the list its own app noted the last time
+// it was opened: possibly weeks old, so apps since removed are back and newer ones are missing. That list says so
+// (registryError), and its rows lack what only the registry knows (system).
+function liveApps(d) {
+    if (!d || !Array.isArray(d.apps) || d.registryError || d.source === 'public probe') return null;
+    return fromRegistry(d.apps) ? d.apps : null;
+}
+function fromRegistry(apps) { return Array.isArray(apps) && apps.some(function (a) { return a && typeof a.system === 'boolean'; }); }
 
 // Node 4.4 (older TVs) has no Buffer.from for strings and no Promise#finally.
 function buf(v, enc) { return typeof Buffer.alloc === 'function' ? Buffer.from(v, enc) : new Buffer(v, enc); }
@@ -177,7 +193,20 @@ function cleanConfig(p, old) {
     if (typeof p.labels === 'boolean') c.labels = p.labels;
     if (STYLES.indexOf(p.style) >= 0) c.style = p.style;
     if (typeof p.liveTile === 'boolean') c.liveTile = p.liveTile;
+    if (p.radio) {
+        if (typeof p.radio.strictBuffer === 'boolean') c.radio.strictBuffer = p.radio.strictBuffer;
+        if (p.radio.bufferSeconds !== undefined) c.radio.bufferSeconds = clampInt(p.radio.bufferSeconds, 0, 60, c.radio.bufferSeconds);
+        if (typeof p.radio.enabled === 'boolean') c.radio.enabled = p.radio.enabled;
+        if (Array.isArray(p.radio.stations)) c.radio.stations = p.radio.stations.slice(0, 6).map(function (item) {
+            item = item || {};
+            function address(v) {
+                return typeof v === 'string' && v.length <= 2048 && /^https?:\/\/[a-z0-9._-]+(?::\d+)?(?:[/?][^\s\\]*)?$/i.test(v.trim()) ? v.trim() : '';
+            }
+            return { name: str(item.name, 48).trim(), url: address(item.url), logo: address(item.logo) };
+        });
+    }
     if (typeof p.audioTile === 'boolean') c.audioTile = p.audioTile;
+    if (typeof p.consentKeys === 'boolean') c.consentKeys = p.consentKeys;
     if (p.audio) {
         c.audio = { tvArc: c.audio && c.audio.tvArc || 8, tvOptical: c.audio && c.audio.tvOptical || 9 };
         if (p.audio.tvArc === 8 || p.audio.tvArc === 17) c.audio.tvArc = p.audio.tvArc;
@@ -191,8 +220,18 @@ function cleanConfig(p, old) {
         if (typeof p.wallpaper.drift === 'boolean') c.wallpaper.drift = p.wallpaper.drift;
         if (typeof p.wallpaper.crossfade === 'boolean') c.wallpaper.crossfade = p.wallpaper.crossfade;
     }
+    if (typeof p.idleCustom === 'boolean') c.idleCustom = p.idleCustom;
+    if (['top','bottom'].indexOf(p.idlePosition) >= 0) c.idlePosition = p.idlePosition;
+    if (p.idleBrightness !== undefined) c.idleBrightness = 5 * Math.round(clampInt(p.idleBrightness, 0, 100, c.idleBrightness) / 5);
+    if (p.startup) {
+        ['open','radio'].forEach(function (k) {
+            if (typeof p.startup[k] === 'boolean') c.startup[k] = p.startup[k];
+        });
+        c.startup.station = clampInt(p.startup.station, 0, 6, c.startup.station);
+        c.startup.delay = clampInt(p.startup.delay, 0, 30, c.startup.delay);
+    }
     if (p.darkening !== undefined) c.darkening = clampInt(p.darkening, 0, 100, c.darkening);
-    if (p.idleMinutes !== undefined) c.idleMinutes = clampInt(p.idleMinutes, 0, 120, c.idleMinutes);
+    if (p.idleMinutes !== undefined) c.idleMinutes = (p.idleMinutes === 0.5 || p.idleMinutes === '0.5') ? 0.5 : clampInt(p.idleMinutes, 0, 120, c.idleMinutes);
     if (typeof p.selfAppId === 'string' && (p.selfAppId === '' || APP_ID_RE.test(p.selfAppId))) c.selfAppId = p.selfAppId;
     return c;
 }
@@ -223,7 +262,7 @@ function readJson(req, max, cb) {
         if (e) return cb(e);
         var p;
         try { p = JSON.parse(buf.toString('utf8') || '{}'); } catch (x) { return cb(new Error('Invalid JSON')); }
-        cb(null, p);
+        cb(null, p && typeof p === 'object' ? p : {});      // "null" is JSON too
     });
 }
 
@@ -237,7 +276,8 @@ function request(url, opts) {
         var body = opts.body === undefined ? null : (Buffer.isBuffer(opts.body) ? opts.body : buf(typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body)));
         var headers = opts.headers || {};
         if (body) { headers['content-length'] = body.length; if (!headers['content-type']) headers['content-type'] = 'application/json'; }
-        var req = mod.request({ protocol: u.protocol, hostname: u.hostname, port: u.port, path: u.path, method: opts.method || 'GET', headers: headers }, function (res) {
+        var req = mod.request({ protocol: u.protocol, hostname: u.hostname, port: u.port, path: u.path, method: opts.method || 'GET', headers: headers,
+            timeout: opts.timeout || 6000 }, function (res) {       // here too: setTimeout below starts only once connected (Node 8 and later)
             var chunks = [], size = 0;
             res.on('data', function (c) { size += c.length; if (size <= (opts.max || 4194304)) chunks.push(c); });
             res.on('end', function () { resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }); });
@@ -253,8 +293,89 @@ function jsonOf(r) { try { return JSON.parse(r.body.toString('utf8')); } catch (
 
 // --- the plugin ---------------------------------------------------------------------------------------------------
 
+// --- consent banners under Vetro TV Tuner ---
+//
+// Vetro TV Tuner's window covers Samsung's live TV and holds the remote. A broadcaster's HbbTV page lives under it, so a
+// consent banner is seen but cannot be answered: OK and the arrows open the tuner's own lists. An HbbTV page says which
+// keys it wants in its key set (ETSI TS 102 796, privateData.keyset.value: 0x10 is the arrows and OK), but that alone
+// does not tell a question from a page at rest: some keep the navigation keys for good (Rai's hint is "press Up to
+// open"), and giving those the remote would leave the tuner hidden on every such channel. So the page must also be
+// asking about consent, in the words broadcasters use for it. The key set and the words on screen are read through the
+// DevTools port Samsung's HbbTV app listens on; while a page asks, the tuner is told to hide on its control pipe, and
+// to show again once the page stops asking.
+var HBBTV_PORT = +process.env.LUMEN_HBBTV_PORT || 7014;              // the LUMEN_ variables are for the tests
+var TUNER_CTL = process.env.LUMEN_TUNER_CTL || '/tmp/vetro-tuner.ctl', TUNER_LOG = process.env.LUMEN_TUNER_LOG || '/home/owner/vetro-tuner.log';
+var KEYS_NAVIGATION = 0x10;
+// What is asked of the page: its key set, and the words it has on screen (elements that are drawn, inside the picture).
+var CONSENT_EXPR = '(function(){var k=-1,t="";try{var o=document.querySelectorAll(\'object[type="application/oipfApplicationManager"]\');' +
+    'for(var i=0;i<o.length&&k<0;i++){try{var v=o[i].getOwnerApplication(document).privateData.keyset.value;if(typeof v==="number")k=v}catch(e){}}}catch(e){}' +
+    'try{var w=window.innerWidth,h=window.innerHeight,all=document.body.getElementsByTagName("*");' +
+    'for(var j=0;j<all.length&&j<4000&&t.length<1500;j++){var e=all[j],own="";' +
+    'for(var c=e.firstChild;c;c=c.nextSibling)if(c.nodeType===3)own+=c.nodeValue;own=own.replace(/\\s+/g," ").trim();if(!own)continue;' +
+    'var r=e.getBoundingClientRect();if(r.width<2||r.height<2||r.right<=0||r.bottom<=0||r.left>=w||r.top>=h)continue;' +
+    'var s=getComputedStyle(e);if(s.display==="none"||s.visibility==="hidden"||parseFloat(s.opacity)===0)continue;' +
+    'var hid=false;for(var p=e.parentElement;p&&!hid;p=p.parentElement){var ps=getComputedStyle(p);hid=ps.display==="none"||parseFloat(ps.opacity)===0}' +
+    'if(!hid)t+=own+" | "}}catch(e){}return JSON.stringify({k:k,t:t.slice(0,1500)})})()';
+// Consent, privacy, accept and refuse in the languages of the countries that broadcast HbbTV, as stems, lower case.
+var CONSENT_WORDS = [
+    'cookie', 'gdpr', 'rgpd', 'dsgvo', 'privacy', 'consent', 'accept', 'agree',                       // English, and shared
+    'consens', 'acconsent', 'accett', 'rifiut',                                                       // Italian
+    'datenschutz', 'einwillig', 'zustimm', 'akzeptier', 'ablehn',                                     // German
+    'confidentialit', 'refuser', 'vie privée',                                                   // French
+    'privacidad', 'aceptar', 'acepto', 'rechazar',                                                    // Spanish
+    'privacidade', 'aceitar', 'aceito', 'rejeitar',                                                   // Portuguese
+    'toestemming', 'akkoord', 'weiger',                                                               // Dutch
+    'prywatno', 'zgod', 'akceptuj',                                                                   // Polish
+    'soukrom', 'souhlas', 'súkrom', 'súhlas',                                               // Czech, Slovak
+    'adatvéd', 'elfogad', 'hozzájárul',                                                // Hungarian
+    'απόρρητ', 'αποδοχ', 'συναίν',   // Greek
+    'samtyck', 'godkänn', 'samtykke', 'godta', 'godkend', 'integritet', 'personvern',            // Swedish, Danish, Norwegian
+    'tietosuoj', 'hyväksy', 'eväste',                                                       // Finnish
+    'privatnost', 'prihvati', 'zasebnost', 'sprejm', 'kolači', 'piškot',                    // Croatian, Serbian, Slovenian
+    'confidențialit', 'sunt de acord',                                                           // Romanian
+    'gizlilik', 'kabul', 'çerez',                                                                // Turkish
+    'privaatsus', 'nõustu', 'privātum', 'piekrīt', 'privatum', 'sutink',               // Estonian, Latvian, Lithuanian
+    'соглас', 'принять', 'приемам', 'поверител'   // Russian, Bulgarian
+];
+function wantsRemote(keyset, words) {
+    if (!(keyset > 0) || (keyset & KEYS_NAVIGATION) === 0) return false;
+    var t = String(words || '').toLowerCase();
+    return CONSENT_WORDS.some(function (w) { return t.indexOf(w) >= 0; });
+}
+// What the tuner last wrote about itself in its log: on screen or not, and which app has the keys.
+function tunerState(text) {
+    var lines = String(text || '').split('\n'), shown = null, front = null, i, m;
+    for (i = lines.length - 1; i >= 0 && (shown === null || front === null); i--) {
+        if (shown === null) {
+            if (/^\+\d+ms (shown|hidden)\s*$/.test(lines[i])) shown = / shown/.test(lines[i]);
+            else if ((m = /\(tuner (shown|hidden)\)\s*$/.exec(lines[i]))) shown = m[1] === 'shown';
+        }
+        if (front === null && (m = /ms front: (\S+) ?(\S*)/.exec(lines[i]))) front = m[1] === 'Other' ? m[2] : m[1];
+    }
+    return { shown: shown, front: front };
+}
+// One WebSocket text frame, masked as a client's must be; and the text frames found in what came back: [texts, bytes used].
+function wsFrame(text) {
+    var p = buf(text, 'utf8'), n = p.length, head = buf(n < 126 ? [0x81, 0x80 | n] : [0x81, 0x80 | 126, n >> 8, n & 0xff]), mask = crypto.randomBytes(4), i;
+    var body = buf(p);
+    for (i = 0; i < n; i++) body[i] = p[i] ^ mask[i % 4];
+    return Buffer.concat([head, mask, body]);
+}
+function wsFrames(b) {
+    var out = [], at = 0;
+    while (b.length - at >= 2) {
+        var op = b[at] & 0x0f, len = b[at + 1] & 0x7f, h = 2;
+        if (len === 126) { if (b.length - at < 4) break; len = b.readUInt16BE(at + 2); h = 4; }
+        else if (len === 127) { if (b.length - at < 10) break; len = b.readUInt32BE(at + 6); h = 10; }
+        if (b.length - at < h + len) break;
+        if (op === 1) out.push(b.slice(at + h, at + h + len).toString('utf8'));
+        at += h + len;
+    }
+    return [out, at];
+}
+
 module.exports = function (ctx) {
-    var server = null, listening = false, lastError = null, lastPing = null, recent = [], haCache = null, haAt = 0, haPending = null, wallJob = null;
+    var server = null, listening = false, lastError = null, lastPing = null, recent = [], haCache = null, haAt = 0, haPending = null, wallJobs = {};
     var cfg = merge(DEFAULTS, safeConfig());
 
     function safeConfig() {
@@ -360,14 +481,34 @@ module.exports = function (ctx) {
         }, function () { return listed; });
     }
     // Vetro's full inventory, kept for half a minute: it says which packages the TV lets go.
-    var invRaw = null, invAt = 0;
+    // When Vetro does not answer, or answers with its old list (see liveApps), the last list it gave stands in, kept on
+    // disk too: without it the row would fall back to Vetro's old list (apps since uninstalled back, the added ones gone).
+    var invRaw = null, invAt = 0, invOk = true, INV_SEEN = path.join(DATA, 'apps-seen.json');
+    var INV_KEYS = ['appId', 'packageId', 'name', 'show', 'disabled', 'system', 'removable', 'protected', 'iconPath', 'type'];
+    function lastInventory() {
+        if (invRaw) return invRaw;
+        try { var d = JSON.parse(fs.readFileSync(INV_SEEN, 'utf8')); if (fromRegistry(d)) return (invRaw = d); } catch (e) { /* none kept */ }
+        return null;
+    }
+    function keepInventory(apps) {
+        var slim = apps.filter(function (a) { return a && a.appId; }).map(function (a) { var o = {}; INV_KEYS.forEach(function (k) { if (a[k] !== undefined) o[k] = a[k]; }); return o; });
+        try { mkdirs(DATA); fs.writeFileSync(INV_SEEN + '.tmp', JSON.stringify(slim)); fs.renameSync(INV_SEEN + '.tmp', INV_SEEN); } catch (e) { /* kept in memory only */ }
+    }
     function rawInventory(fresh) {
-        if (!fresh && invRaw && Date.now() - invAt < 30000) return Promise.resolve(invRaw);
+        if (!fresh && invRaw && invOk && Date.now() - invAt < 30000) return Promise.resolve(invRaw);
         return request(vetro('/apps'), { timeout: 20000, max: 8388608 }).then(function (r) {
-            var d = jsonOf(r);
-            if (!d || !Array.isArray(d.apps)) throw new Error('Vetro did not list the apps');
-            invRaw = d.apps; invAt = Date.now();
+            var apps = r.status === 200 ? liveApps(jsonOf(r)) : null;
+            if (!apps) throw new Error('Vetro did not list the installed apps');
+            var changed = !invRaw || JSON.stringify(apps.map(function (a) { return a && a.appId; })) !== JSON.stringify(invRaw.map(function (a) { return a && a.appId; }));
+            invRaw = apps; invAt = Date.now(); invOk = true;
+            if (changed) keepInventory(invRaw);
             return invRaw;
+        }).catch(function (e) {     // also what is thrown just above: an answer that is not the installed apps
+            invOk = false;
+            // an uninstall asks for the live list: an old one could let go of the wrong thing
+            var last = fresh ? null : lastInventory();
+            if (last) return last;
+            throw e;
         });
     }
     function removable(inv, appId) { return removableIn(inv, appId, cfg.selfAppId); }
@@ -554,7 +695,7 @@ module.exports = function (ctx) {
         if (p.inputs) q.inputs = { connectedOnly: p.inputs.connectedOnly };
         var setWas = cfg.wallpaper.set;
         save(cleanConfig(q, cfg));
-        haCache = null; wxCache = null;
+        haForget(); wxCache = null; wxFailed = 0;
         var name = cfg.wallpaper.set, missing = WALL_SETS[name] && SLOTS.some(function (sl) { return !fs.existsSync(path.join(WALLS, name + '-' + sl + '.jpg')); });
         if (name !== setWas && missing) return downloadSet(name).then(tvSettings);
         return Promise.resolve(tvSettings());
@@ -676,7 +817,7 @@ module.exports = function (ctx) {
                 });
                 if (!best) return null;
                 return exec('base64 ' + shq(best.path), 10000).then(function (r2) {
-                    var img = Buffer.from(String(r2 && r2.stdout || '').replace(/\s+/g, ''), 'base64');
+                    var img = buf(String(r2 && r2.stdout || '').replace(/\s+/g, ''), 'base64');
                     if (!pngSize(img.slice(0, 24).toString('hex'))) return null;
                     try { mkdirs(ICONS_DIR); fs.writeFileSync(cached, img); } catch (x) { /* kept in memory only */ }
                     return img;
@@ -795,13 +936,15 @@ module.exports = function (ctx) {
         if (code >= 95) return code === 95 ? 'lightning' : 'lightning-rainy';
         return 'cloudy';
     }
-    var wxCache = null, wxAt = 0, wxKey = '', wxPending = null;
+    var wxCache = null, wxAt = 0, wxKey = '', wxPending = null, wxFailed = 0;
     function netWeather() {
         var w = cfg.weather;
         if (w.lat === null || w.lon === null) return Promise.resolve(null);
         var key = w.lat + ',' + w.lon + ',' + w.unit;
         if (wxCache && wxKey === key && Date.now() - wxAt < 900000) return Promise.resolve(wxCache);
         if (wxPending) return wxPending;
+        // with the internet down each try can take ten seconds, and the cards wait for it: not again before the page's next poll
+        if (Date.now() - wxFailed < 25000) return Promise.resolve(wxKey === key ? wxCache : null);
         var url = METEO + '/v1/forecast?latitude=' + w.lat + '&longitude=' + w.lon +
             '&current=temperature_2m,weather_code,is_day&timezone=auto' + (w.unit === 'f' ? '&temperature_unit=fahrenheit' : '');
         wxPending = always(request(url, { timeout: 10000, max: 65536 }).then(function (r) {
@@ -810,7 +953,7 @@ module.exports = function (ctx) {
             wxCache = { condition: wmo(cur.weather_code, cur.is_day === 1), temp: cur.temperature_2m, unit: w.unit === 'f' ? '°F' : '°C', city: w.city, credit: 'Open-Meteo' };
             wxAt = Date.now(); wxKey = key;
             return wxCache;
-        }).catch(function () { return wxKey === key ? wxCache : null; }), function () { wxPending = null; });
+        }).catch(function () { wxFailed = Date.now(); return wxKey === key ? wxCache : null; }), function () { wxPending = null; });
         return wxPending;
     }
     function geocode(q, lang) {
@@ -823,16 +966,18 @@ module.exports = function (ctx) {
         });
     }
 
+    // What was read, or is being read now, is no longer how things are: the next haState asks again.
+    function haForget() { haCache = null; haPending = null; }
     function haState() {
         if (haCache && Date.now() - haAt < 8000) return Promise.resolve(haCache);
         if (haPending) return haPending;
-        var ids = [];
+        var ids = [], mine;
         if (cfg.weather.source === 'ha' && cfg.weather.entity) ids.push(cfg.weather.entity);
         cfg.info.forEach(function (l) { ids.push(l.entity); });
         cfg.cards.forEach(function (c) { ids.push(c.entity); });
         var unique = ids.filter(function (x, i) { return ids.indexOf(x) === i; }), map = {};
         var net = cfg.weather.source === 'internet' ? netWeather() : Promise.resolve(null);
-        haPending = Promise.all(unique.map(function (id) { return haGet(id).then(function (s) { map[id] = s; }); }).concat([net])).then(function (all) {
+        mine = haPending = always(Promise.all(unique.map(function (id) { return haGet(id).then(function (s) { map[id] = s; }); }).concat([net])).then(function (all) {
             var w = cfg.weather.source === 'ha' && cfg.weather.entity ? map[cfg.weather.entity] : null, wa = w && w.attributes || {};
             var out = {
                 configured: !!cfg.ha.token,
@@ -841,20 +986,18 @@ module.exports = function (ctx) {
                 info: cfg.info.map(function (l) { return { icon: l.icon, label: l.label || (map[l.entity] && map[l.entity].attributes.friendly_name) || l.entity, value: valueOf(map[l.entity], l) }; }),
                 cards: cfg.cards.map(function (c) { return card(c, map[c.entity]); })
             };
-            haCache = out; haAt = Date.now();
+            if (haPending === mine) { haCache = out; haAt = Date.now(); }      // a card changed meanwhile: not kept
             return out;
-        });
-        haPending = always(haPending, function () { haPending = null; });
-        return haPending;
+        }), function () { if (haPending === mine) haPending = null; });
+        return mine;
     }
 
     function haAct(entity, op) {
         var def = cfg.cards.filter(function (c) { return c.entity === entity; })[0];
         if (!def) return Promise.reject(new Error('Not a card on Home'));
-        return haGet(entity).then(function (st) {
+        return always(haGet(entity).then(function (st) {
             if (!st) throw new Error('Entity unavailable');
             var c = card(def, st), d = c.domain, a = st.attributes || {}, data = { entity_id: entity };
-            haCache = null;
             if (op === 'toggle') {
                 if (!c.choosable) throw new Error('Nothing to switch');
                 if (d === 'scene' || d === 'script') return haCall(d, 'turn_on', data);
@@ -874,7 +1017,7 @@ module.exports = function (ctx) {
             }
             if (d === 'fan') { data.percentage_step = 10; return haCall('fan', up ? 'increase_speed' : 'decrease_speed', data); }
             throw new Error('Cannot adjust this one');
-        });
+        }), haForget);
     }
 
     // --- wallpapers ---
@@ -895,9 +1038,9 @@ module.exports = function (ctx) {
     function downloadSet(name) {
         var set = WALL_SETS[name];
         if (!set) return Promise.reject(new Error('Unknown set'));
-        if (wallJob) return wallJob;
+        if (wallJobs[name]) return wallJobs[name];      // one at a time for each set: another may be chosen while one downloads
         mkdirs(WALLS);
-        wallJob = SLOTS.reduce(function (p, slot) {
+        var job = SLOTS.reduce(function (p, slot) {
             return p.then(function () {
                 var rel = set.files[slot][0], want = set.files[slot][1];
                 return request(set.base + rel, { timeout: 30000, max: 8388608 }).then(function (img) {
@@ -907,8 +1050,7 @@ module.exports = function (ctx) {
                 });
             });
         }, Promise.resolve()).then(function () { return { ok: true }; });
-        wallJob = always(wallJob, function () { wallJob = null; });
-        return wallJob;
+        return (wallJobs[name] = always(job, function () { delete wallJobs[name]; }));
     }
     function saveUpload(slot, b64) {
         if (SLOTS.indexOf(slot) < 0) throw new Error('Unknown slot');
@@ -922,17 +1064,148 @@ module.exports = function (ctx) {
 
     // --- the Home page server ---
 
+    // Keep uploaded images separate from settings so autosaves cannot overwrite them.
+    var radioDir = path.join(DATA, 'radio');
+    function logoPath(slot) {
+        if (typeof slot !== 'number' || slot % 1 !== 0 || slot < 1 || slot > 6) throw new Error('Invalid station slot');
+        return path.join(radioDir, slot + '.png');
+    }
+    function logoVersion(slot) {
+        try { return String(fs.statSync(logoPath(slot)).mtime.getTime()); }
+        catch (e) { return ''; }
+    }
+    function radioVersions() {
+        return [1,2,3,4,5,6].map(logoVersion);
+    }
+    function radioForHome() {
+        var radio = clone(cfg.radio);
+        if (!radio.enabled) return radio;
+        radioVersions().forEach(function (version, i) {
+            if (!version) return;
+            while (radio.stations.length <= i) radio.stations.push({name:'', url:'', logo:''});
+            radio.stations[i].logo = '/radio/' + (i + 1) + '?v=' + version;
+        });
+        return radio;
+    }
+    function serveLogo(slot, res) {
+        fs.readFile(logoPath(slot), function (e, data) {
+            if (e) return send(res, 404, 'text/plain', '');
+            send(res, 200, 'image/png', data);
+        });
+    }
+    function saveLogo(slot, data) {
+        var dest = logoPath(slot);
+        if (data === '') {
+            if (fs.existsSync(dest)) fs.unlinkSync(dest);
+            return;
+        }
+        if (typeof data !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new Error('Expected PNG');
+        var png = buf(data.slice(22), 'base64');
+        if (png.length < 57 || png.length > 262144 ||
+            png.slice(0,16).toString('hex') !== '89504e470d0a1a0a0000000d49484452' ||
+            png.readUInt32BE(16) !== 192 || png.readUInt32BE(20) !== 192 ||
+            png.slice(-12).toString('hex') !== '0000000049454e44ae426082') throw new Error('Invalid logo');
+        mkdirs(radioDir);
+        fs.writeFileSync(dest + '.tmp', png);
+        fs.renameSync(dest + '.tmp', dest);
+    }
+
+    // Remember only a confirmed station. A URL fingerprint avoids playing a replacement
+    // station accidentally and keeps the address out of the history field.
+    function stationKey(url) { return crypto.createHash('sha256').update(url, 'utf8').digest('hex'); }
+    function lastSlot() {
+        var list = cfg.radio.stations;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].url && stationKey(list[i].url) === cfg.lastRadioKey) return i + 1;
+        }
+        return 0;
+    }
     function pageState() {
         return Promise.all([cfg.rows.apps ? homeRow() : Promise.resolve({ apps: [] }), cfg.rows.inputs ? inputs() : Promise.resolve({ items: [], current: null })]).then(function (r) {
             var hidden = cfg.hidden || [];
             return {
-                build: BUILD, labels: cfg.labels, style: cfg.style, rows: cfg.rows, darkening: cfg.darkening, idleMinutes: cfg.idleMinutes,
+                build: BUILD, tvWake: enabled(), startup: cfg.startup, lastSlot: lastSlot(), idleCustom: cfg.idleCustom, idlePosition: cfg.idlePosition, idleBrightness: cfg.idleBrightness,
+                radio: radioForHome(), labels: cfg.labels, style: cfg.style, rows: cfg.rows, darkening: cfg.darkening, idleMinutes: cfg.idleMinutes,
                 wallpaper: { drift: cfg.wallpaper.drift, crossfade: cfg.wallpaper.crossfade, versions: wallVersions() },
                 apps: r[0].apps.filter(shownIn(hidden)), appsFrom: r[0].from || null,
                 appsShown: r[0].apps.filter(function (a) { return !a.special && shownIn(hidden)(a); }).length, appsTotal: r[0].apps.filter(function (a) { return !a.special; }).length,
-                inputs: r[1].items, currentSource: r[1].current, haCards: cfg.rows.ha && cfg.cards.length > 0
+                inputs: r[1].items, currentSource: r[1].current, haCards: cfg.rows.ha && cfg.cards.length > 0,
+                // Vetro did not give the installed apps this time: the page asks again soon instead of in a minute
+                partial: !!cfg.rows.apps && !invOk
             };
         });
+    }
+
+    // Agent reconnect is a wake hint, not proof: also check display and foreground.
+    var alive = false, beat, pending, serial = 0, down = 0, tickAt = 0, fired = 0, until = 0;
+    var wakeNote = 'Waiting for power on';
+    function note(s) { wakeNote = new Date().toISOString().slice(11,19) + ' UTC · ' + s; }
+    function disarm() { serial++; clearTimeout(pending); pending = null; until = 0; }
+    function enabled() {
+        return alive && cfg.startup.open && process.env.LUMEN_DRY !== '1' && process.env.LUMEN_PREVIEW !== '1';
+    }
+    function scheduleWake(reason) {
+        if (!enabled() || pending || Date.now() - fired < 10000) return;
+        var id = ++serial, tries = 0;
+        note(reason);
+        function valid() { return id === serial && enabled(); }
+        function retry() {
+            if (!valid()) return;
+            until = 0;
+            if (++tries < 6) pending = setTimeout(probe, 1800);
+            else { pending = null; until = 0; note(reason + ' · Start failed (TV service or app)'); }
+        }
+        function probe() {
+            if (!valid()) return;
+            if (!listening) return retry();
+            exec('for k in memory/pm/state memory/appfw/current_fullscreen_appid memory/window_system/screensaver_on_off; do echo "LUMEN:$(vconftool get $k 2>/dev/null)"; done', 4000).then(function (r) {
+                if (!valid()) return;
+                var fields = String(r.stdout || '').split('LUMEN:');
+                function value(i) { return ((fields[i] || '').match(/value\s*=\s*([^\s(]+)/) || [])[1] || ''; }
+                var pm = value(1), front = value(2), saver = value(3);
+                if (pm !== '1' && pm !== '2') return retry();
+                if (/^(1|true)$/i.test(saver)) { pending = null; note('Screen saver active'); return; }
+                if (front && front !== 'org.tizen.tv-viewer' && front !== cfg.selfAppId) {
+                    pending = null; note(reason + ' · Another app in front: ' + front); return;
+                }
+                if (!front) return retry();
+                until = Date.now() + 25000;
+                function done() {
+                    if (!valid()) return;
+                    pending = null; fired = Date.now();
+                    if (until) note(reason + ' · Launch requested');
+                }
+                if (!APP_ID_RE.test(cfg.selfAppId)) { disarm(); note('Missing app ID'); return; }
+                return exec('app_launcher -s ' + shq(cfg.selfAppId), 6000).then(function (out) {
+                    if (out && out.exit_code && Number(out.exit_code) !== 0 && until) return retry();
+                    done();
+                }, retry);
+            }, retry);
+        }
+        pending = setTimeout(probe, 1500);
+    }
+    function agent(up) {
+        if (!enabled()) return;
+        if (!up) { down = Date.now(); disarm(); note('TV service disconnected'); return; }
+        if (down && Date.now() - down >= 3000) scheduleWake('Reconnected');
+        else if (!fired && os.uptime() < 120) scheduleWake('Boot');
+        down = 0;
+    }
+    function watchPower(skipBoot) {
+        alive = true; tickAt = Date.now();
+        if (!enabled()) return;
+        if (!skipBoot && os.uptime() < 120) scheduleWake('Boot');
+        beat = setInterval(function () {
+            var now = Date.now();
+            if (now - tickAt > 15000) scheduleWake('Resumed after a pause');
+            tickAt = now;
+            if (until && now > until) { until = 0; note('No response from Lumen'); }
+        }, 3000);
+    }
+    function claimWake() {
+        if (!enabled() || !until || Date.now() > until) return {wake:false};
+        until = 0; fired = Date.now(); note('Launch acknowledged');
+        return {wake:true, startup:cfg.startup, lastSlot:lastSlot()};
     }
 
     function handle(req, res) {
@@ -948,13 +1221,17 @@ module.exports = function (ctx) {
         }
         // The page is opened by the TV app only; a browser page elsewhere has no business here.
         if (!originAllowed(req.headers.origin)) return json(res, { error: 'origin' }, 403);
+        // A site open in the TV's browser can have the origin 'null' too (a sandboxed frame): changes must come as JSON, which a
+        // browser sends to another origin only after asking, and that question (OPTIONS) is answered 404 below.
+        if (req.method === 'POST' && !/^application\/json\b/i.test(req.headers['content-type'] || '')) return json(res, { error: 'content type' }, 415);
         if (req.method === 'GET' && (url === '/' || url === '/index.html')) return fs.readFile(file('home.html'), function (e, d) { e ? send(res, 500, 'text/plain', 'missing') : send(res, 200, 'text/html; charset=utf-8', d); });
         if (req.method === 'GET' && (url === '/home.js' || url === '/home.css')) return fs.readFile(file(url.slice(1)), function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, url === '/home.js' ? 'application/javascript; charset=utf-8' : 'text/css; charset=utf-8', d); });
         if (req.method === 'GET' && url === '/fonts.css') return fs.readFile(file('fonts.css'), function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, 'text/css', d, { 'cache-control': 'max-age=86400' }); });
+        if (req.method === 'GET' && (m = /^\/radio\/([1-6])$/.exec(url))) return serveLogo(+m[1], res);
         if (req.method === 'GET' && url === '/api/state') return pageState().then(function (d) { json(res, d); }, function (e) { json(res, { error: e.message }, 503); });
         if (req.method === 'GET' && url === '/api/allapps') return allAppsForPage().then(function (d) { json(res, { apps: d }); }, function (e) { json(res, { error: e.message }, 503); });
         var lm = /[?&]lang=([A-Za-z-]{2,10})/.exec(req.url);
-        if (lm) { var was = W; setLang(lm[1]); if (W !== was) haCache = null; }
+        if (lm) { var was = W; setLang(lm[1]); if (W !== was) haForget(); }
         if (req.method === 'GET' && url === '/api/ha') return haState().then(function (d) { json(res, d); }, function (e) { json(res, { error: e.message }, 503); });
         if (req.method === 'GET' && (m = /^\/api\/icon\/([A-Za-z0-9_.-]{1,64})$/.exec(url))) return iconFor(m[1], res);
         if (req.method === 'GET' && (m = /^\/wall\/(morning|afternoon|evening|night)$/.exec(url))) {
@@ -962,6 +1239,18 @@ module.exports = function (ctx) {
             if (!f) return send(res, 404, 'text/plain', '');
             return fs.readFile(f, function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, 'image/jpeg', d, { 'cache-control': 'max-age=31536000' }); });
         }
+        if (req.method === 'POST' && url === '/api/wake') { req.resume(); return json(res, claimWake()); }
+        if (req.method === 'POST' && url === '/api/radio/played') return readJson(req, 16384, function (e, p) {
+            var n = p && p.slot;
+            var item = typeof n === 'number' && n >= 1 && n <= 6 && n % 1 === 0 && cfg.radio.stations[n - 1];
+            if (e || !item || !item.url || item.url !== p.url) return json(res, {error:'Station changed'}, 400);
+            var key = stationKey(item.url);
+            if (cfg.lastRadioKey !== key) {
+                try { save(merge(cfg, {lastRadioKey:key})); }
+                catch (err) { return json(res, {error:'Cannot save station'}, 500); }
+            }
+            json(res, {ok:true});
+        });
         if (req.method === 'POST' && url === '/api/open') return readJson(req, 4096, function (e, p) {
             if (e) return json(res, { error: e.message }, 400);
             var job = typeof p.sourceType === 'number' ? openSource(p.sourceType) : p.slug === LIVE_SLUG ? openLive() :
@@ -1028,20 +1317,129 @@ module.exports = function (ctx) {
         });
     }
 
+    // --- consent banners under Vetro TV Tuner (see the notes above wantsRemote) ---
+
+    var consent = { timer: null, busy: false, mine: false, calls: 0, host: null, seq: 0, idle: 0, last: null, recent: [] };
+    function consentNote(what) { consent.recent.push(new Date().toISOString().slice(11, 19) + ' ' + what); if (consent.recent.length > 20) consent.recent.shift(); }
+    function readTuner() {
+        return new Promise(function (done) {
+            fs.open(TUNER_LOG, 'r', function (e, fd) {
+                if (e) return done(null);                      // no tuner on this TV, or not started yet
+                fs.fstat(fd, function (e2, st) {
+                    var size = e2 ? 0 : st.size, n = Math.min(size, 6000), b = buf(new Array(n + 1).join(' '));
+                    if (!n) { fs.close(fd, function () {}); return done(tunerState('')); }      // just created: Node 4.4 throws on a read of nothing
+                    fs.read(fd, b, 0, n, size - n, function () { fs.close(fd, function () {}); done(tunerState(b.toString('utf8'))); });
+                });
+            });
+        });
+    }
+    function tellTuner(word) {
+        consentNote('tuner: ' + word);
+        return exec('echo ' + word + ' > ' + TUNER_CTL, 8000).catch(function (e) { consentNote('tuner not told: ' + e.message); });
+    }
+    function hbbtvPages() {
+        var list = ['127.0.0.1'].concat(ownAddresses().filter(function (a) { return /^\d+\.\d+\.\d+\.\d+$/.test(a) && a !== '127.0.0.1'; })), i = 0;
+        if (consent.host && list.indexOf(consent.host) > 0) { list.splice(list.indexOf(consent.host), 1); list.unshift(consent.host); }
+        function next(err) {
+            if (i >= list.length) return Promise.reject(err || new Error('no HbbTV app'));
+            var h = list[i++];
+            return request('http://' + h + ':' + HBBTV_PORT + '/json', { timeout: 1500, max: 65536 }).then(function (r) {
+                var d = jsonOf(r);
+                if (r.status !== 200 || !Array.isArray(d)) throw new Error('no page list');
+                consent.host = h;
+                return d;
+            }).catch(next);
+        }
+        return next();
+    }
+    // what one page answers to CONSENT_EXPR, asked over its DevTools socket
+    function askPage(h, id) {
+        return new Promise(function (done, fail) {
+            var s = net.connect({ host: h, port: HBBTV_PORT }), got = buf(''), up = false, over = false, my = ++consent.seq;
+            var t = setTimeout(function () { end(new Error('timeout')); }, 2500);
+            function end(err, v) { if (over) return; over = true; clearTimeout(t); s.destroy(); if (err) fail(err); else done(v); }
+            s.on('error', end);
+            s.on('close', function () { end(new Error('closed')); });
+            s.on('connect', function () {
+                s.write('GET /devtools/page/' + id + ' HTTP/1.1\r\nHost: ' + h + ':' + HBBTV_PORT + '\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+                    'Sec-WebSocket-Key: ' + crypto.randomBytes(16).toString('base64') + '\r\nSec-WebSocket-Version: 13\r\n\r\n');
+            });
+            s.on('data', function (d) {
+                got = Buffer.concat([got, d]);
+                if (got.length > 262144) return end(new Error('too much'));
+                if (!up) {
+                    var at = got.toString('binary').indexOf('\r\n\r\n');      // Node 4.4 does not know the name latin1
+                    if (at < 0) return;
+                    if (!/^HTTP\/1\.1 101/.test(got.slice(0, at).toString('binary'))) return end(new Error('no DevTools socket'));
+                    up = true; got = got.slice(at + 4);
+                    s.write(wsFrame(JSON.stringify({ id: my, method: 'Runtime.evaluate', params: { expression: CONSENT_EXPR, returnByValue: true } })));
+                }
+                var f = wsFrames(got);
+                got = got.slice(f[1]);
+                f[0].forEach(function (text) {
+                    var m, d = null;
+                    try { m = JSON.parse(text); } catch (e) { return; }
+                    if (!m || m.id !== my) return;
+                    try { d = JSON.parse(m.result.result.value); } catch (e) { /* not the answer expected */ }
+                    end(null, d && typeof d.k === 'number' ? { k: d.k, t: String(d.t || '') } : { k: -1, t: '' });
+                });
+            });
+        });
+    }
+    function consentLook() {
+        if (consent.busy) return;
+        if (consent.idle > 0) { consent.idle--; return; }
+        consent.busy = true;
+        readTuner().then(function (s) {
+            if (!s) { consent.idle = 25; consent.last = null; return null; }          // no tuner: look again in half a minute
+            // nothing to do away from live TV, unless the tuner is waiting to be called back
+            if (!consent.mine && s.shown !== true) { consent.last = { tuner: s }; return null; }
+            return hbbtvPages().then(function (list) {
+                var pg = list.filter(function (p) { return p && p.type === 'page' && /^[A-Za-z0-9-]+$/.test(String(p.id)); });
+                return pg.length ? askPage(consent.host, pg[0].id) : { k: -1, t: '' };
+            }).catch(function () { return { k: -1, t: '' }; }).then(function (a) {
+                var wants = wantsRemote(a.k, a.t);
+                consent.last = { tuner: s, keyset: a.k, asking: wants };
+                if (wants) { consent.calls = 0; if (s.shown === true) { consent.mine = true; return tellTuner('hide'); } return null; }
+                if (!consent.mine) return null;
+                // The page stopped asking: the tuner is called back, over live TV only (from anywhere else it returns by itself when
+                // live TV does). Its own check may send it away again when it runs before the window manager has moved the keys
+                // (seen on Vetro 0.7.4: about one call in two), so the call is repeated until the tuner says it is on screen.
+                if (s.shown === true || (s.front !== 'Tv' && s.front !== 'org.tizen.hbbtv') || consent.calls >= 8) { consent.mine = false; consent.calls = 0; return null; }
+                consent.calls++;
+                return tellTuner('show');
+            });
+        }).catch(function () { /* the next look tries again */ }).then(function () { consent.busy = false; });
+    }
+    function startConsent() {
+        stopConsent();
+        if (cfg.consentKeys) consent.timer = setInterval(consentLook, 1200);
+    }
+    function stopConsent() {
+        if (consent.timer) clearInterval(consent.timer);
+        consent.timer = null; consent.idle = 0;
+        if (consent.mine) { consent.mine = false; tellTuner('show'); }
+    }
+
     return {
-        start: function () { cfg = merge(DEFAULTS, safeConfig()); startServer(); },
-        stop: function () { stopServer(); },
-        status: function () { return { port: cfg.port, listening: listening, error: lastError, lastPing: lastPing, recent: recent, ha: !!cfg.ha.token, wallpaper: cfg.wallpaper.set }; },
+        start: function () { cfg = merge(DEFAULTS, safeConfig()); startServer(); startConsent(); watchPower(); },
+        onAgent: agent,
+        stop: function () { alive = false; clearInterval(beat); disarm(); stopServer(); stopConsent(); },
+        status: function () { return { port: cfg.port, listening: listening, error: lastError, lastPing: lastPing, recent: recent, ha: !!cfg.ha.token, wallpaper: cfg.wallpaper.set,
+            consent: { on: !!consent.timer, steppedAside: consent.mine, last: consent.last, recent: consent.recent } }; },
         route: function (req, res, sub) {
             if (sub === 'ui' && req.method === 'GET') { fs.readFile(file('ui.html'), function (e, d) { e ? send(res, 500, 'text/plain', 'missing') : send(res, 200, 'text/html; charset=utf-8', d); }); return true; }
-            if (sub === 'config' && req.method === 'GET') { json(res, { config: publicConfig(), status: { listening: listening, error: lastError, walls: wallVersions(), own: ownWalls() } }); return true; }
+            if (sub === 'config' && req.method === 'GET') { json(res, { config: publicConfig(), status: { wake: wakeNote, preview: process.env.LUMEN_PREVIEW === '1', radioLogos: radioVersions(), listening: listening, error: lastError, walls: wallVersions(), own: ownWalls() } }); return true; }
             if (sub === 'config' && req.method === 'POST') {
                 readJson(req, 65536, function (e, p) {
                     if (e) return json(res, { ok: false, error: e.message }, 400);
                     var portWas = cfg.port;
                     try { save(cleanConfig(p, cfg)); } catch (x) { return json(res, { ok: false, error: x.message }, 500); }
-                    haCache = null; wxCache = null;
+                    haForget(); wxCache = null; wxFailed = 0;
+                    if (!cfg.startup.open) { disarm(); clearInterval(beat); beat = null; }
+                    else if (!beat && enabled()) watchPower(true);
                     if (cfg.port !== portWas) { stopServer(); startServer(); }
+                    if (!!cfg.consentKeys !== !!consent.timer) startConsent();
                     json(res, { ok: true, config: publicConfig() });
                 });
                 return true;
@@ -1087,7 +1485,7 @@ module.exports = function (ctx) {
                 return true;
             }
             if (sub === 'weather' && req.method === 'GET') {
-                setLang('en'); haCache = null;
+                setLang('en'); haForget();
                 haState().then(function (d) { json(res, { weather: d.weather }); }, function (x) { json(res, { weather: null, error: x.message }); });
                 return true;
             }
@@ -1109,6 +1507,25 @@ module.exports = function (ctx) {
                 fs.readFile(wf, function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, 'image/jpeg', d, { 'cache-control': 'private, max-age=60' }); });
                 return true;
             }
+            if (sub === 'radiologo' && req.method === 'GET') {
+                var slotMatch = /[?&]slot=([1-6])(?:&|$)/.exec(req.url);
+                if (slotMatch) serveLogo(+slotMatch[1], res);
+                else send(res, 400, 'text/plain', '');
+                return true;
+            }
+            if (sub === 'radiologo' && req.method === 'POST') {
+                if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) {
+                    json(res, {ok:false, error:'Expected JSON'}, 415);
+                    return true;
+                }
+                readJson(req, 360000, function (e, p) {
+                    if (e) return json(res, {ok:false, error:e.message}, 400);
+                    try { saveLogo(p.slot, p.data); }
+                    catch (err) { return json(res, {ok:false, error:err.message}, 400); }
+                    json(res, {ok:true, version:logoVersion(p.slot)});
+                });
+                return true;
+            }
             if (sub === 'upload' && req.method === 'POST') {
                 readJson(req, 12582912, function (e, p) {
                     if (e) return json(res, { ok: false, error: e.message }, 400);
@@ -1128,3 +1545,7 @@ module.exports.originAllowed = originAllowed;
 module.exports.isOwnAddress = isOwnAddress;
 module.exports.removableIn = removableIn;
 module.exports.WALL_SETS = WALL_SETS;
+module.exports.wantsRemote = wantsRemote;
+module.exports.tunerState = tunerState;
+module.exports.wsFrame = wsFrame;
+module.exports.wsFrames = wsFrames;
