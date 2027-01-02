@@ -147,6 +147,11 @@ The watch costs almost no root commands while nothing happens:
 - If the process list cannot be read at all, it falls back to a root check every 6 seconds.
 - `/api/status` → `watch` shows which way it runs (`aul`, `proc`, or `root`), how many root checks it made, and what found the app. On Tizen 9, `foundInList` stays `0` because Vetro cannot read another app's `/proc/<pid>/cmdline`: the AUL list still triggers the prompt root check, so those catches count under `rootChecks`.
 
+**Where `/proc` does not show other apps.** On some firmwares Vetro and its root agent run in a container that hides them (seen on a
+2022 Frame, Tizen 6.5, firmware 1722.1), so there is no command line to read. The plugin then asks the app manager whether YouTube is
+running and compares the age of the app's socket in `/run/aul/apps` with the last page that went through the proxy: a page served
+after the app started means it is patched. One that started less than 20 seconds ago is looked at again before anything is closed.
+
 ## The Home tile (optional, off by default)
 
 Samsung's tile, remote key and voice all start the wrapper app `9Ur5IzDKqV.TizenYouTube`, which reads its flags from one row of
@@ -176,6 +181,8 @@ takes it out again. The rules:
 - During a forced restart, if a YouTube process is still waiting in state `D` in `/proc/<pid>/stat`,
   `app_launcher -r` checks whether Samsung still considers the app running. Only the exact reply “result: not running”
   (exit code 0 or 1: Tizen 6.0 answers it with 1) skips the wait for that process. Other active processes still count.
+- Where `/proc` hides other apps, opening and the watch's check also run `app_launcher -S` (the list of running apps), `stat` on YouTube's
+  socket in `/run/aul/apps`, and read `/proc/net/unix` and `/proc/uptime`. All read-only.
 - Close: `app_launcher -t com.samsung.tv.cobalt-yt`.
 - The Home tile switch: `sqlite3` on that database (read the one row, compare-and-swap update), then `chown` of the database back to its owner.
 - Remove certificate and files: puts the row back, closes YouTube and runs `rm -rf <DIR>`.

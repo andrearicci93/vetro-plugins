@@ -99,7 +99,8 @@ Gate.prototype.scan = function (quiet) {
         var cmdline;
         try { cmdline = this.fs.readFileSync(this.proc + '/' + pid + '/cmdline', 'binary'); }
         catch (e) {
-            if (e.code === 'ENOENT' || e.code === 'ESRCH') continue;          // already gone
+            // Already gone. But an app that still has its socket at the next scan is running out of sight (a container hides it).
+            if (source === 'proc' && (e.code === 'ENOENT' || e.code === 'ESRCH')) continue;
             now[pid] = 'new';                                                  // EACCES / EPERM: not ours to read
             continue;
         }
