@@ -156,10 +156,11 @@ module.exports = function (ctx) {
         stats: function () { return { tunnels: 0, relayed: 0, opened: 0, live: 0, refused: 0, accepted: 0, foreign: 0 }; },
         info: function () { return { address: null, ready: false, error: DOTNET_LAN, log: [] }; }
     };
+    function checkCommand() { return setup.checkScript({ lastPageUnix: lastPageUnix, live: proxy.stats().live > 0 }); }
     // Whether the proxy may change hands now: no connection through it and no patched YouTube running (even in the background).
     function youtubeIdle() {
         if (proxy.stats().live > 0) return Promise.resolve(false);
-        return exec(setup.checkScript(), 10000).then(function (r) { return !/^ok$/m.test(String((r && r.stdout) || '')); }, function () { return false; });
+        return exec(checkCommand(), 10000).then(function (r) { return !/^(ok|young)$/m.test(String((r && r.stdout) || '')); }, function () { return false; });
     }
     var proxy = engineLib.create({
         selected: cfg.engine === 'dotnet' ? 'dotnet' : 'node',
@@ -329,10 +330,11 @@ module.exports = function (ctx) {
         if (!a.check) return;
         var backstop = a.check === 'backstop';
         watchBusy = true; wst.checks++;
-        exec(setup.checkScript(), 10000).then(function (r) {
+        exec(checkCommand(), 10000).then(function (r) {
             var out = String((r && r.stdout) || '');
             if (!/^relaunch$/m.test(out)) {
                 if (/^(bg|unknown)$/m.test(out)) watcher.pending();
+                if (/^young$/m.test(out)) watcher.failed();
                 if (out !== lastOut) log('watch: ' + (out.trim() || 'YouTube not running'));
                 lastOut = out;
                 return null;

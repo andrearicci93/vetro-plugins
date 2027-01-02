@@ -73,6 +73,39 @@ var SAMSUNG_ARGS = '--base_url=https://www.youtube.com/tv --dial_name=YouTube --
 // No http:// in front of the proxy address (it is the default) and a short content path: see CONTENT.
 function proxyArgs(proxyHost, proxyPort) { return '--proxy=' + proxyHost + ':' + proxyPort + ',direct:// --content=' + CONTENT; }
 
+// Some firmwares run Vetro and its root agent in a container that does not show other apps in /proc (seen on a 2022 Frame, Tizen
+// 6.5, firmware 1722.1), so an open YouTube has no command line to read. The app manager still lists it, and its AUL socket is as
+// old as the app. There is one YouTube at a time, so a page that went through the proxy after the app started came from that app.
+// Defines yt_hidden (true when YouTube runs out of sight; its pid in HP) and yt_hidden_state (HS: patched, young: it may not have
+// asked for its page yet, stock, or unknown). HID stays empty, and the app manager is not asked, where running apps can be seen.
+// Pages from before the boot do not count: the clock may have been wrong when the app started.
+var YOUNG_S = 20;
+function hiddenFunctions(lastPageUnix, live) {
+    return [
+        'HID=',
+        "for s in $(sed -n 's#.*/run/aul/apps/[0-9]*/\\([0-9]*\\)/\\.app-sock$#\\1#p' /proc/net/unix 2>/dev/null); do",
+        '  [ -d "/proc/$s" ] || { HID=1; break; }',
+        'done',
+        'yt_hidden() {',
+        '  [ -n "$HID" ] || return 1',
+        "  HP=$(app_launcher -S 2>/dev/null | sed -n 's/^[[:space:]]*" + APP.replace(/\./g, '\\.') + " (\\([0-9]\\{1,\\}\\)).*/\\1/p' | head -n 1)",
+        '  [ -n "$HP" ] && [ ! -d "/proc/$HP" ]',
+        '}',
+        'yt_hidden_state() {',
+        '  HL=' + lastPageUnix,
+        '  HB=$(stat -c %Y "/run/aul/apps/' + USER + '/$HP/.app-sock" 2>/dev/null)',
+        '  HN=$(date +%s); HU=$(cut -d. -f1 /proc/uptime 2>/dev/null)',
+        '  case "$HB" in \'\'|*[!0-9]*) HB=0;; esac',
+        '  case "$HU" in \'\'|*[!0-9]*) HU=0;; esac',
+        '  HA=$((HN - HB))',
+        live ? '  HS=patched; return 0' : '  HS=stock',
+        '  if [ "$HB" -eq 0 ]; then HS=unknown',
+        '  elif [ "$HL" -ge "$HB" ] && [ "$HL" -ge $((HN - HU)) ]; then HS=patched',
+        '  elif [ "$HA" -ge 0 ] && [ "$HA" -lt ' + YOUNG_S + ' ]; then HS=young; fi',
+        '}'
+    ];
+}
+
 function launchScript(proxyHost, proxyPort, opts) {
     opts = opts || {};
     var lastPageUnix = typeof opts.lastPageUnix === 'number' && opts.lastPageUnix > 0 ? Math.floor(opts.lastPageUnix) : 0;
@@ -89,6 +122,7 @@ function launchScript(proxyHost, proxyPort, opts) {
         '  case "$PT" in \'\'|*[!0-9]*) PT=0;; esac',
         '  [ "$LP" -gt 0 ] && [ "$PT" -gt 0 ] && [ "$PT" -le "$LP" ]',
         '}',
+        hiddenFunctions(lastPageUnix, false).join('\n'),
         'GONE=',
         'yt_dying() {',
         '  ST=',
@@ -139,7 +173,9 @@ function launchScript(proxyHost, proxyPort, opts) {
         '      ;;',
         '    esac',
         '  done',
-        '  return 1',
+        '  yt_hidden || return 1',
+        '  [ "$FR" = "1" ] && return 0',
+        '  yt_hidden_state; [ "$HS" != "patched" ]',
         '}',
         'yt_wait() { if command -v usleep >/dev/null 2>&1; then usleep 200000; else sleep 0.2 2>/dev/null || sleep 1; fi; }',
         'if yt_unpatched; then',
@@ -158,12 +194,17 @@ function launchScript(proxyHost, proxyPort, opts) {
 // a voice command while the TV's own entry for it is missing or not patched yet, which is the case after every boot), "ok" when
 // it is running patched, "bg" when an unpatched background-preloaded or crash-respawned Cobalt is present while watching TV or
 // another app in the foreground (so watch() never relaunches YouTube over TV or another app), "unknown" when an unpatched one
-// is there but neither query says what is on screen (no relaunch either), and nothing when not running.
+// is there but neither query says what is on screen (no relaunch either), "young" when a YouTube that cannot be seen in /proc
+// has just started (look again shortly), and nothing when not running.
+// opts: { lastPageUnix, live: the proxy has connections }, used only for a YouTube that cannot be seen in /proc.
 // The app on screen: buxton2ctl, then vconftool. Some Tizen 8 sets answer vconftool with "Operation not permitted (Failed open
 // device)" on stdout, so only a value shaped like an app id counts; after such an answer the app manager's visible apps decide.
 // Scans all NUL-separated cmdline tokens for USERDATA (falling back to token #4 on older Tizen) and __AUL_APPID__.
-function checkScript() {
+function checkScript(opts) {
+    opts = opts || {};
+    var lastPageUnix = typeof opts.lastPageUnix === 'number' && opts.lastPageUnix > 0 ? Math.floor(opts.lastPageUnix) : 0;
     return [
+        hiddenFunctions(lastPageUnix, !!opts.live).join('\n'),
         'R=',
         'FULL=$(buxton2ctl get memory memory/appfw/current_fullscreen_appid 2>/dev/null | sed -n "s/^\\[memory\\] .*current_fullscreen_appid = String: \\([A-Za-z0-9_.-]\\{1,\\}\\) *$/\\1/p")',
         'if [ -z "$FULL" ]; then',
@@ -200,6 +241,20 @@ function checkScript() {
         '    esac',
         '  fi',
         'done',
+        'if [ -z "$R" ] && yt_hidden; then',
+        '  yt_hidden_state',
+        '  case "$HS" in',
+        '    patched) R=ok;;',
+        '    young|unknown) R=$HS;;',
+        '    *)',
+        '      case "$FULL" in',
+        '        ""|' + APP + '|9Ur5IzDKqV.TizenYouTube) R=relaunch;;',
+        '        unknown) R=unknown;;',
+        '        *) R=bg;;',
+        '      esac',
+        '      ;;',
+        '  esac',
+        'fi',
         'echo $R'
     ].join('\n');
 }

@@ -975,6 +975,75 @@ test('launchScript: a Cobalt in state D after Samsung reports YouTube not runnin
  }
 });
 
+test('a YouTube that /proc does not show (Frame 2022, Tizen 6.5): seen through the app manager, told apart by its start time',async context=>{
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'yt-hidden-'));
+ context.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+ const posix=value=>value.split(path.sep).join('/');
+ const binDir=path.join(tmp,'bin');fs.mkdirSync(binDir);
+ const stub=(name,body)=>{fs.writeFileSync(path.join(binDir,name),'#!/bin/sh\n'+body+'\n');fs.chmodSync(path.join(binDir,name),0o755);};
+ const NOW=1800000000,UP=1000,yt=setup.APP,tv='org.tizen.tv-viewer';
+ stub('date','echo '+NOW);
+ stub('stat','case "$3" in */3832/.app-sock) [ -n "$FAKE_BORN" ] && echo "$FAKE_BORN" && exit 0;; esac; exit 1');
+ stub('pgrep','exit 1');stub('buxton2ctl','exit 1');stub('aul_test','exit 1');
+ stub('vconftool','echo "memory/appfw/current_fullscreen_appid, value = $FAKE_FULL (String)"');
+ // -t closes YouTube, as on the TV.
+ stub('app_launcher','echo "$1" >> "$FAKE_LOG"\ncase "$1" in\n -S) [ -e "$FAKE_LOG.open" ] && printf "\\t  other.app (77)\\n\\t  '+yt+' (3832)\\n";;\n -t) rm -f "$FAKE_LOG.open";;\n -s) echo "... successfully launched";;\nesac\nexit 0');
+ const env=Object.assign({},shEnv());env.PATH=binDir+path.delimiter+env.PATH;
+ let n=0;
+ const run=async(script,o)=>{
+  const dir=path.join(tmp,'case'+n++),proc=path.join(dir,'proc');
+  fs.mkdirSync(path.join(proc,'net'),{recursive:true});
+  for(const pid of o.visible||[])fs.mkdirSync(path.join(proc,pid));
+  fs.writeFileSync(path.join(proc,'net','unix'),['77'].concat(o.open===false?[]:['3832']).map(p=>'00000000: 00000002 00000000 00010000 0001 01 1234 /run/aul/apps/5001/'+p+'/.app-sock').join('\n')+'\n');
+  fs.writeFileSync(path.join(proc,'uptime'),UP+'.50 1.00\n');
+  const log=path.join(dir,'log');fs.writeFileSync(log,'');if(o.open!==false)fs.writeFileSync(log+'.open','');
+  const src=script.split('/proc/').join(posix(proc)+'/').replace(/yt_wait\(\) \{[^\n]+\}/,'yt_wait() { :; }');
+  const r=await runShell(src+'\n',Object.assign({},env,{FAKE_LOG:posix(log),FAKE_FULL:o.full||yt,FAKE_BORN:o.born===undefined?String(NOW-300):String(o.born)}));
+  assert.equal(r.status,0,r.stderr);
+  return {out:r.stdout.trim(),calls:fs.readFileSync(log,'utf8').split(/\r?\n/).filter(c=>c&&c!=='-S'),asked:/^-S$/m.test(fs.readFileSync(log,'utf8'))};
+ };
+ const checks=[
+  ['stock, on screen',{},{},'relaunch'],
+  ['stock, opened by Samsung\'s button',{},{full:'9Ur5IzDKqV.TizenYouTube'},'relaunch'],
+  ['stock, behind live TV',{},{full:tv},'bg'],
+  ['page went through the proxy after it started',{lastPageUnix:NOW-290},{},'ok'],
+  ['page is older than the app',{lastPageUnix:NOW-310},{},'relaunch'],
+  ['page is from before the boot, app started with a wrong clock',{lastPageUnix:NOW-5000},{born:NOW-9000},'relaunch'],
+  ['just started, no page yet',{},{born:NOW-5},'young'],
+  ['just started, already connected',{live:true},{born:NOW-5},'ok'],
+  ['start time unknown',{},{born:''},'unknown'],
+  ['not running',{},{open:false},'']
+ ];
+ await Promise.all(checks.map(async([name,opts,o,want])=>assert.equal((await run(setup.checkScript(opts),o)).out,want,name)));
+ const launch=opts=>setup.launchScript('127.0.0.2',8101,opts);
+ const launches=[
+  ['stock is closed first',{},{},['-t','-s']],
+  ['stock newer than the last page is closed first',{lastPageUnix:NOW-310},{},['-t','-s']],
+  ['patched is only brought forward',{lastPageUnix:NOW-290},{},['-s']],
+  ['forced restart',{lastPageUnix:NOW-290,forceRestart:true},{},['-t','-s']],
+  ['not running',{},{open:false},['-s']]
+ ];
+ await Promise.all(launches.map(async([name,opts,o,want])=>assert.deepEqual((await run(launch(opts),o)).calls,want,name)));
+ // Where running apps are visible, the app manager is not asked at all.
+ const seen=await run(setup.checkScript(),{visible:['77','3832']});
+ assert.equal(seen.out,'');assert.equal(seen.asked,false);
+});
+
+test('watch: an app with an AUL socket but no /proc entry asks for a root check at the second scan',()=>{
+ let unix='';
+ const gate=new watchLib.Gate({fs:{
+  readFileSync:f=>{if(f==='/proc/net/unix')return unix;const e=new Error('ENOENT');e.code='ENOENT';throw e;},
+  readdirSync:()=>[]
+ }});
+ const line=pid=>'0: 2 0 10000 1 1 5 /run/aul/apps/5001/'+pid+'/.app-sock\n';
+ unix=line(10);assert.equal(gate.scan(false).check,false);
+ unix=line(10)+line(20);assert.equal(gate.scan(false).check,false,'new: seen once');
+ assert.equal(gate.scan(false).check,true,'still there');
+ assert.equal(gate.scan(false).check,false,'asked once');
+ unix=line(10)+line(30);assert.equal(gate.scan(false).check,false);
+ unix=line(10);assert.equal(gate.scan(false).check,false,'gone before the second scan');
+});
+
 test('Shard entry: sandboxed UI avoids confirm(), launch() matches manifest, and stop() restores row before closing proxy',async()=>{
  const calls=[];
  const port=await freePort();
